@@ -87,6 +87,7 @@ export class MainScene extends Phaser.Scene {
   private trackGfx!: Phaser.GameObjects.Graphics;
   private shadowGfx!: Phaser.GameObjects.Graphics;
   private bandGfx!: Phaser.GameObjects.Graphics;
+  private cradleGfx!: Phaser.GameObjects.Graphics;
   private trajectoryGfx!: Phaser.GameObjects.Graphics;
   private trailGfx!: Phaser.GameObjects.Graphics;
 
@@ -188,7 +189,8 @@ export class MainScene extends Phaser.Scene {
     this.shadowGfx = this.add.graphics().setDepth(12);
     this.trajectoryGfx = this.add.graphics().setDepth(18);
     this.trailGfx = this.add.graphics().setDepth(820);
-    this.bandGfx = this.add.graphics().setDepth(860);
+    this.bandGfx = this.add.graphics().setDepth(836);
+    this.cradleGfx = this.add.graphics().setDepth(844);
 
     // Rear-view slingshot at launch pad
     this.slingshotImg = this.add.image(cam.width * 0.5, cam.height * 0.72, 'rear_slingshot').setDepth(760);
@@ -375,6 +377,7 @@ export class MainScene extends Phaser.Scene {
     this.phase = 'FLIGHT';
 
     this.bandGfx.clear();
+    this.cradleGfx.clear();
     this.trajectoryGfx.clear();
 
     gameAudio.playSfx(this, 'sfx_launch', 0.78);
@@ -1125,6 +1128,9 @@ export class MainScene extends Phaser.Scene {
       const pRatio = pProj.scale / (focal / PLAYER_Z_OFFSET);
       const mW = this.activeMount.rearWidth * pRatio;
       const mH = this.activeMount.rearHeight * pRatio;
+      if (this.phase === 'AIM') {
+        this.mountSprite.setAngle(this.aimSteerOffset * 10);
+      }
       this.mountSprite.setPosition(pProj.x, pProj.y);
       this.mountSprite.setDisplaySize(mW, mH);
 
@@ -1133,48 +1139,95 @@ export class MainScene extends Phaser.Scene {
       this.riderSprite.setPosition(pProj.x - oy * Math.sin(rad), pProj.y + oy * Math.cos(rad));
       this.riderSprite.setDisplaySize(this.activeMount.rearRiderScale * pRatio, this.activeMount.rearRiderScale * pRatio);
       this.riderSprite.setAngle(this.mountSprite.angle);
-    }
 
-    // Rear slingshot & elastic bands in AIM / early launch
-    this.bandGfx.clear();
-    this.trajectoryGfx.clear();
-    const sProj = this.projectPoint(0, 0, 20, camX, camAlt, camZ, cx, horizonY, focal);
-    if (sProj) {
-      this.slingshotImg.setVisible(true);
-      const sSize = 230 * (sProj.scale / (focal / PLAYER_Z_OFFSET));
-      this.slingshotImg.setPosition(sProj.x, sProj.y - sSize * 0.36);
-      this.slingshotImg.setDisplaySize(sSize, sSize);
+      // Rear slingshot & catapult cradle attached to the selected ride
+      this.bandGfx.clear();
+      this.cradleGfx.clear();
+      this.trajectoryGfx.clear();
+      const sProj = this.projectPoint(0, 0, 26, camX, camAlt, camZ, cx, horizonY, focal);
+      if (sProj) {
+        this.slingshotImg.setVisible(true);
+        const sSize = 232 * (sProj.scale / (focal / PLAYER_Z_OFFSET));
+        this.slingshotImg.setPosition(sProj.x, sProj.y - sSize * 0.36);
+        this.slingshotImg.setDisplaySize(sSize, sSize);
 
-      if (this.phase === 'AIM' && pProj) {
-        const forkLeftX = sProj.x - sSize * 0.3;
-        const forkRightX = sProj.x + sSize * 0.3;
-        const forkY = this.slingshotImg.y - sSize * 0.24;
-        const pouchX = pProj.x;
-        const pouchY = pProj.y + 16;
+        if (this.phase === 'AIM') {
+          const forkLeftX = sProj.x - sSize * 0.27;
+          const forkRightX = sProj.x + sSize * 0.27;
+          const forkY = this.slingshotImg.y - sSize * 0.23;
 
-        this.bandGfx.lineStyle(8, 0xdc2626, 0.95);
-        this.bandGfx.strokeLineShape(new Phaser.Geom.Line(forkLeftX, forkY, pouchX, pouchY));
-        this.bandGfx.strokeLineShape(new Phaser.Geom.Line(forkRightX, forkY, pouchX, pouchY));
+          // Compute left, right & bottom attachment anchors directly on the ride
+          const cos = Math.cos(rad);
+          const sin = Math.sin(rad);
+          const hx = mW * this.activeMount.catapultHookX;
+          const hy = mH * this.activeMount.catapultHookY;
+          const leftHookX = pProj.x - hx * cos - hy * sin;
+          const leftHookY = pProj.y - hx * sin + hy * cos;
+          const rightHookX = pProj.x + hx * cos - hy * sin;
+          const rightHookY = pProj.y + hx * sin + hy * cos;
+          const cradleMidY = mH * (this.activeMount.catapultHookY + 0.18);
+          const cradleX = pProj.x - cradleMidY * sin;
+          const cradleY = pProj.y + cradleMidY * cos;
 
-        // 3D perspective launch arc preview
-        const power = Phaser.Math.Clamp(this.aimPullRatio, 0.25, 1);
-        const launchMult = this.activeChar.launchMult * this.activeMount.launchMult;
-        const simFwd = (580 + power * 520) * launchMult;
-        const simVert = (260 + power * 240) * launchMult;
-        const simX = this.aimSteerOffset * 120;
+          // Elastic catapult bands running behind the ride from fork tips to ride hooks
+          this.bandGfx.lineStyle(11, 0x7f1d1d, 0.95);
+          this.bandGfx.strokeLineShape(new Phaser.Geom.Line(forkLeftX, forkY, leftHookX, leftHookY));
+          this.bandGfx.strokeLineShape(new Phaser.Geom.Line(forkRightX, forkY, rightHookX, rightHookY));
+          this.bandGfx.lineStyle(6, 0xef4444, 1);
+          this.bandGfx.strokeLineShape(new Phaser.Geom.Line(forkLeftX, forkY, leftHookX, leftHookY));
+          this.bandGfx.strokeLineShape(new Phaser.Geom.Line(forkRightX, forkY, rightHookX, rightHookY));
 
-        for (let i = 1; i <= 11; i++) {
-          const simT = i * 0.11;
-          const sz = this.playerZ + simFwd * simT;
-          const salt = Math.max(0, aimWorldAlt + simVert * simT - 0.5 * GRAVITY_ALT * simT * simT);
-          const dProj = this.projectPoint(simX, salt, sz, camX, camAlt, camZ, cx, horizonY, focal);
-          if (!dProj) break;
-          this.trajectoryGfx.fillStyle(0xfef08a, Math.max(0.2, 1 - i / 12));
-          this.trajectoryGfx.fillCircle(dProj.x, dProj.y, Math.max(3, 12 * dProj.scale));
+          // Golden fork-tip rings
+          this.bandGfx.fillStyle(0xfacc15, 1);
+          this.bandGfx.fillCircle(forkLeftX, forkY, 6);
+          this.bandGfx.fillCircle(forkRightX, forkY, 6);
+
+          // Launch cradle harness attached across the back/bottom of the ride
+          this.cradleGfx.lineStyle(10, 0x451a03, 0.95);
+          this.cradleGfx.beginPath();
+          this.cradleGfx.moveTo(leftHookX, leftHookY);
+          this.cradleGfx.lineTo(cradleX, cradleY);
+          this.cradleGfx.lineTo(rightHookX, rightHookY);
+          this.cradleGfx.strokePath();
+
+          this.cradleGfx.lineStyle(5, 0xd97706, 1);
+          this.cradleGfx.beginPath();
+          this.cradleGfx.moveTo(leftHookX, leftHookY);
+          this.cradleGfx.lineTo(cradleX, cradleY);
+          this.cradleGfx.lineTo(rightHookX, rightHookY);
+          this.cradleGfx.strokePath();
+
+          // Gold attachment clasps anchored onto the ride
+          [
+            [leftHookX, leftHookY],
+            [rightHookX, rightHookY],
+          ].forEach(([ax, ay]) => {
+            this.cradleGfx.fillStyle(0x451a03, 1);
+            this.cradleGfx.fillCircle(ax, ay, 8);
+            this.cradleGfx.fillStyle(0xfacc15, 1);
+            this.cradleGfx.fillCircle(ax, ay, 5);
+          });
+
+          // 3D perspective launch arc preview
+          const power = Phaser.Math.Clamp(this.aimPullRatio, 0.25, 1);
+          const launchMult = this.activeChar.launchMult * this.activeMount.launchMult;
+          const simFwd = (580 + power * 520) * launchMult;
+          const simVert = (260 + power * 240) * launchMult;
+          const simX = this.aimSteerOffset * 120;
+
+          for (let i = 1; i <= 11; i++) {
+            const simT = i * 0.11;
+            const sz = this.playerZ + simFwd * simT;
+            const salt = Math.max(0, aimWorldAlt + simVert * simT - 0.5 * GRAVITY_ALT * simT * simT);
+            const dProj = this.projectPoint(simX, salt, sz, camX, camAlt, camZ, cx, horizonY, focal);
+            if (!dProj) break;
+            this.trajectoryGfx.fillStyle(0xfef08a, Math.max(0.2, 1 - i / 12));
+            this.trajectoryGfx.fillCircle(dProj.x, dProj.y, Math.max(3, 12 * dProj.scale));
+          }
         }
+      } else {
+        this.slingshotImg.setVisible(false);
       }
-    } else {
-      this.slingshotImg.setVisible(false);
     }
 
     // 4. Trail specks projected in 3D

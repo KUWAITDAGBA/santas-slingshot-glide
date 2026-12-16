@@ -42,6 +42,8 @@ export interface MountDef {
   rearSaddleOffsetY: number;
   riderScale: number;
   rearRiderScale: number;
+  catapultHookX: number;
+  catapultHookY: number;
   glowColor: number;
   launchMult: number;
   boostThrustMult: number;
@@ -180,6 +182,8 @@ export const MOUNTS: MountDef[] = [
     rearSaddleOffsetY: -26,
     riderScale: 58,
     rearRiderScale: 74,
+    catapultHookX: 0.3,
+    catapultHookY: 0.14,
     glowColor: 0xfbbf24,
     launchMult: 1.04,
     boostThrustMult: 1.08,
@@ -201,6 +205,8 @@ export const MOUNTS: MountDef[] = [
     rearSaddleOffsetY: -36,
     riderScale: 58,
     rearRiderScale: 74,
+    catapultHookX: 0.36,
+    catapultHookY: 0.18,
     glowColor: 0xf87171,
     launchMult: 1.0,
     boostThrustMult: 1.0,
@@ -222,6 +228,8 @@ export const MOUNTS: MountDef[] = [
     rearSaddleOffsetY: -30,
     riderScale: 58,
     rearRiderScale: 74,
+    catapultHookX: 0.4,
+    catapultHookY: 0.16,
     glowColor: 0xfdba74,
     launchMult: 1.0,
     boostThrustMult: 1.02,
@@ -243,6 +251,8 @@ export const MOUNTS: MountDef[] = [
     rearSaddleOffsetY: -26,
     riderScale: 58,
     rearRiderScale: 74,
+    catapultHookX: 0.38,
+    catapultHookY: 0.16,
     glowColor: 0xfacc15,
     launchMult: 1.02,
     boostThrustMult: 1.15,
@@ -264,6 +274,8 @@ export const MOUNTS: MountDef[] = [
     rearSaddleOffsetY: -28,
     riderScale: 56,
     rearRiderScale: 72,
+    catapultHookX: 0.32,
+    catapultHookY: 0.18,
     glowColor: 0x4ade80,
     launchMult: 1.1,
     boostThrustMult: 1.05,
