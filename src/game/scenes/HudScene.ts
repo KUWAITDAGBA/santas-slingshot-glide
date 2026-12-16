@@ -72,9 +72,9 @@ export class HudScene extends Phaser.Scene {
     this.topPanel = this.add.graphics().setDepth(10);
 
     this.distanceText = this.add
-      .text(24, 16, formatText(Text.hud.distance, { m: 0 }), {
+      .text(20, 14, formatText(Text.hud.distance, { m: 0 }), {
         fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
-        fontSize: '28px',
+        fontSize: '25px',
         fontStyle: 'bold',
         color: '#fef08a',
         stroke: '#0f172a',
@@ -83,9 +83,9 @@ export class HudScene extends Phaser.Scene {
       .setDepth(20);
 
     this.scoreText = this.add
-      .text(24, 50, formatText(Text.hud.score, { score: 0 }), {
+      .text(20, 44, formatText(Text.hud.score, { score: 0 }), {
         fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
-        fontSize: '16px',
+        fontSize: '14px',
         fontStyle: 'bold',
         color: '#e0f2fe',
         stroke: '#0f172a',
@@ -94,32 +94,34 @@ export class HudScene extends Phaser.Scene {
       .setDepth(20);
 
     this.giftsText = this.add
-      .text(210, 20, formatText(Text.hud.gifts, { n: 0 }), {
+      .text(16, 74, formatText(Text.hud.gifts, { n: 0 }), {
         fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
-        fontSize: '15px',
+        fontSize: '13px',
         fontStyle: 'bold',
         color: '#fca5a5',
         stroke: '#0f172a',
         strokeThickness: 3,
       })
+      .setOrigin(0, 0)
       .setDepth(20);
 
     this.deliveriesText = this.add
-      .text(210, 44, formatText(Text.hud.deliveries, { n: 0 }), {
+      .text(w - 16, 74, formatText(Text.hud.deliveries, { n: 0 }), {
         fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
-        fontSize: '15px',
+        fontSize: '13px',
         fontStyle: 'bold',
         color: '#fde68a',
         stroke: '#0f172a',
         strokeThickness: 3,
       })
+      .setOrigin(1, 0)
       .setDepth(20);
 
-    // Center-top Stardust Boost Meter
+    // Stardust Boost Meter
     this.boostLabelText = this.add
-      .text(w * 0.5, 16, Text.hud.boostLabel, {
+      .text(w * 0.5, 92, Text.hud.boostLabel, {
         fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
-        fontSize: '12px',
+        fontSize: '11px',
         fontStyle: 'bold',
         color: '#fde047',
         stroke: '#0f172a',
@@ -132,9 +134,9 @@ export class HudScene extends Phaser.Scene {
     this.boostBarFill = this.add.graphics().setDepth(19);
 
     this.speedText = this.add
-      .text(w * 0.5, 52, '', {
+      .text(w * 0.5, 128, '', {
         fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
-        fontSize: '13px',
+        fontSize: '12px',
         fontStyle: 'bold',
         color: '#bae6fd',
         stroke: '#0f172a',
@@ -145,26 +147,28 @@ export class HudScene extends Phaser.Scene {
 
     // Bottom center hint / aim telemetry
     this.powerBadge = this.add
-      .text(w * 0.5, h - 72, '', {
+      .text(w * 0.5, h - 78, '', {
         fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
-        fontSize: '18px',
+        fontSize: '16px',
         fontStyle: 'bold',
         color: '#fef08a',
         backgroundColor: '#0f172acc',
-        padding: { x: 14, y: 6 },
+        padding: { x: 12, y: 5 },
       })
       .setOrigin(0.5)
       .setDepth(25)
       .setVisible(false);
 
     this.hintText = this.add
-      .text(w * 0.5, h - 30, Text.hud.aimHint, {
+      .text(w * 0.5, h - 34, Text.hud.aimHint, {
         fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
-        fontSize: '15px',
+        fontSize: '13px',
         fontStyle: 'bold',
         color: '#f8fafc',
         backgroundColor: '#0f172ab3',
-        padding: { x: 14, y: 6 },
+        padding: { x: 12, y: 5 },
+        align: 'center',
+        wordWrap: { width: Math.max(220, w - 28) },
       })
       .setOrigin(0.5)
       .setDepth(25);
@@ -180,14 +184,14 @@ export class HudScene extends Phaser.Scene {
     const w = this.cameras.main.width;
 
     this.muteBtn = createPillButton(this, {
-      x: w - 66,
-      y: 34,
-      width: 96,
-      height: 36,
+      x: w - 48,
+      y: 32,
+      width: 74,
+      height: 32,
       label: gameAudio.isMuted() ? Text.hud.soundOff : Text.hud.soundOn,
       fillColor: 0x1e293b,
       borderColor: 0x64748b,
-      fontSize: 12,
+      fontSize: 11,
       onClick: () => {
         gameAudio.toggleMute(this);
         this.createTopRightControls();
@@ -196,14 +200,14 @@ export class HudScene extends Phaser.Scene {
     this.muteBtn.setDepth(40);
 
     this.retryBtn = createPillButton(this, {
-      x: w - 172,
-      y: 34,
-      width: 96,
-      height: 36,
+      x: w - 128,
+      y: 32,
+      width: 74,
+      height: 32,
       label: Text.hud.restartKey,
       fillColor: 0x991b1b,
       borderColor: 0xfca5a5,
-      fontSize: 12,
+      fontSize: 11,
       onClick: () => {
         const mainScene = this.scene.get('MainScene');
         mainScene.events.emit('hud:retry');
@@ -218,44 +222,47 @@ export class HudScene extends Phaser.Scene {
 
     this.topPanel.clear();
     this.topPanel.fillStyle(0x0f172a, 0.62);
-    this.topPanel.fillRoundedRect(12, 10, 325, 68, 12);
+    this.topPanel.fillRoundedRect(10, 8, Math.max(175, w - 190), 58, 12);
     this.topPanel.lineStyle(2, 0x38bdf8, 0.35);
-    this.topPanel.strokeRoundedRect(12, 10, 325, 68, 12);
+    this.topPanel.strokeRoundedRect(10, 8, Math.max(175, w - 190), 58, 12);
 
-    const barW = Math.min(240, Math.max(140, w - 580));
+    this.deliveriesText.setPosition(w - 16, 74);
+
+    const barW = Math.min(260, Math.max(160, w - 48));
     const barX = w * 0.5 - barW / 2;
-    const barY = 32;
+    const barY = 108;
 
-    this.boostLabelText.setPosition(w * 0.5, 14);
-    this.speedText.setPosition(w * 0.5, 52);
+    this.boostLabelText.setPosition(w * 0.5, 92);
+    this.speedText.setPosition(w * 0.5, 128);
 
     this.boostBarBg.clear();
     this.boostBarBg.fillStyle(0x0f172a, 0.85);
-    this.boostBarBg.fillRoundedRect(barX - 2, barY - 2, barW + 4, 18, 9);
+    this.boostBarBg.fillRoundedRect(barX - 2, barY - 2, barW + 4, 16, 8);
     this.boostBarBg.lineStyle(2, 0x94a3b8, 0.7);
-    this.boostBarBg.strokeRoundedRect(barX - 2, barY - 2, barW + 4, 18, 9);
+    this.boostBarBg.strokeRoundedRect(barX - 2, barY - 2, barW + 4, 16, 8);
 
     this.drawBoostFill(this.lastBoostRatio);
 
-    this.powerBadge.setPosition(w * 0.5, h - 72);
-    this.hintText.setPosition(w * 0.5, h - 30);
+    this.powerBadge.setPosition(w * 0.5, h - 78);
+    this.hintText.setPosition(w * 0.5, h - 34);
+    this.hintText.setWordWrapWidth(Math.max(220, w - 28));
 
-    if (this.muteBtn) this.muteBtn.setPosition(w - 66, 34);
-    if (this.retryBtn) this.retryBtn.setPosition(w - 172, 34);
+    if (this.muteBtn) this.muteBtn.setPosition(w - 48, 32);
+    if (this.retryBtn) this.retryBtn.setPosition(w - 128, 32);
   }
 
   private drawBoostFill(ratio: number) {
     const w = this.cameras.main.width;
-    const barW = Math.min(240, Math.max(140, w - 580));
+    const barW = Math.min(260, Math.max(160, w - 48));
     const barX = w * 0.5 - barW / 2;
-    const barY = 32;
+    const barY = 108;
     const clamped = Phaser.Math.Clamp(ratio, 0, 1);
 
     this.boostBarFill.clear();
     if (clamped > 0.01) {
       const color = clamped > 0.35 ? 0xfacc15 : 0xf97316;
       this.boostBarFill.fillStyle(color, 1);
-      this.boostBarFill.fillRoundedRect(barX, barY, Math.max(8, barW * clamped), 14, 7);
+      this.boostBarFill.fillRoundedRect(barX, barY, Math.max(8, barW * clamped), 12, 6);
     }
   }
 
@@ -300,9 +307,9 @@ export class HudScene extends Phaser.Scene {
   private showBanner(label: string, colorHex: string) {
     const w = this.cameras.main.width;
     const banner = this.add
-      .text(w * 0.5, 112, label, {
+      .text(w * 0.5, 168, label, {
         fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
-        fontSize: '26px',
+        fontSize: '22px',
         fontStyle: 'bold',
         color: colorHex,
         stroke: '#0f172a',
@@ -315,14 +322,14 @@ export class HudScene extends Phaser.Scene {
     this.tweens.add({
       targets: banner,
       alpha: 1,
-      y: 98,
+      y: 154,
       duration: 220,
       ease: 'Back.easeOut',
       onComplete: () => {
         this.tweens.add({
           targets: banner,
           alpha: 0,
-          y: 78,
+          y: 136,
           delay: 950,
           duration: 380,
           ease: 'Quad.easeIn',

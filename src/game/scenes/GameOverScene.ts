@@ -199,15 +199,17 @@ export class GameOverScene extends Phaser.Scene {
     });
 
     const btnY = cy + cardH / 2 - 44;
+    const btnW = Math.min(172, Math.floor((cardW - 56) / 2));
+    const btnOffset = btnW / 2 + 8;
     const againBtn = createPillButton(this, {
-      x: cx - 96,
+      x: cx - btnOffset,
       y: btnY,
-      width: 172,
+      width: btnW,
       height: 48,
       label: Text.gameOver.playAgainButton,
       fillColor: 0xdc2626,
       borderColor: 0xfacc15,
-      fontSize: 17,
+      fontSize: 16,
       onClick: () => {
         gameAudio.playSfx(this, 'sfx_collect', 0.6);
         this.scene.start('MainScene', {
@@ -218,14 +220,14 @@ export class GameOverScene extends Phaser.Scene {
     });
 
     const menuBtn = createPillButton(this, {
-      x: cx + 96,
+      x: cx + btnOffset,
       y: btnY,
-      width: 172,
+      width: btnW,
       height: 48,
       label: Text.gameOver.menuButton,
       fillColor: 0x1e293b,
       borderColor: 0x94a3b8,
-      fontSize: 17,
+      fontSize: 16,
       onClick: () => {
         this.scene.start('TitleScene');
       },

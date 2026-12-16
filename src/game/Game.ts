@@ -11,10 +11,14 @@ export const createGame = (parent: string) => {
   const originalImageSetScale = Phaser.GameObjects.Image.prototype.setScale;
   const originalTweenAdd = Phaser.Tweens.TweenManager.prototype.add;
 
+  const parentEl = document.getElementById(parent);
+  const initialWidth = parentEl?.clientWidth || Math.min(window.innerWidth, Math.round((window.innerHeight * 9) / 16));
+  const initialHeight = parentEl?.clientHeight || Math.min(window.innerHeight, Math.round((window.innerWidth * 16) / 9));
+
   const config: Phaser.Types.Core.GameConfig = {
     type: Phaser.AUTO,
-    width: window.innerWidth,
-    height: window.innerHeight,
+    width: initialWidth,
+    height: initialHeight,
     parent: parent,
     // Same as the Phaser 3 template (phaser 3.90 also defaults roundPixels to false). Phaser 4 only rounds
     // unscaled, axis-aligned objects even when this is true, so turning it on does not snap setDisplaySize sprites.

@@ -22,7 +22,15 @@ const GameComponent: React.FC = () => {
     <div
       id="phaser-game"
       ref={gameContainerRef}
-      style={{ width: "100%", height: "100vh" }}
+      style={{
+        width: "min(100vw, calc(100vh * 9 / 16))",
+        height: "min(100vh, calc(100vw * 16 / 9))",
+        maxWidth: "100vw",
+        maxHeight: "100vh",
+        overflow: "hidden",
+        boxShadow: "0 0 48px rgba(56, 189, 248, 0.22)",
+        borderRadius: "12px",
+      }}
     />
   );
 };

@@ -72,8 +72,8 @@ interface TrailSpeck {
   size: number;
 }
 
-const LANE_WIDTH = 210;
-const TRACK_HALF_WIDTH = 330;
+const LANE_WIDTH = 165;
+const TRACK_HALF_WIDTH = 265;
 const PIXELS_PER_METER = 18;
 const GRAVITY_ALT = 490;
 const BASE_MAX_BOOST = 100;
@@ -101,13 +101,16 @@ export class MainScene extends Phaser.Scene {
 
   private phase: PlayPhase = 'AIM';
 
-  // 3D world state of the player
+  // 3D world state of the player & chase camera
   private playerX = 0;
   private targetLane = 0; // -1, 0, 1
   private playerAlt = 14;
   private playerZ = 0;
   private forwardSpeed = 0;
   private verticalVel = 0;
+  private chaseCamX = 0;
+  private chaseCamAlt = 132;
+  private chaseFocalMult = 1.0;
 
   // Aiming state
   private isDragging = false;
@@ -249,11 +252,11 @@ export class MainScene extends Phaser.Scene {
 
   private sizeSkyBg() {
     const cam = this.cameras.main;
-    const horizonY = cam.height * 0.39;
-    const targetH = Math.ceil(horizonY + 48);
+    const horizonY = cam.height * 0.34;
+    const targetH = Math.ceil(horizonY + 52);
     const tex = this.textures.get('bg_winter_sky').getSourceImage();
     const aspect = tex && tex.height > 0 ? tex.width / tex.height : 16 / 9;
-    const targetW = Math.max(Math.ceil(cam.width * 1.25), Math.ceil(targetH * aspect));
+    const targetW = Math.max(Math.ceil(cam.width * 1.4), Math.ceil(targetH * aspect));
     this.skyBg.setDisplaySize(targetW, targetH);
     this.skyBg.setPosition(cam.width * 0.5, 0);
   }
@@ -266,6 +269,9 @@ export class MainScene extends Phaser.Scene {
     this.playerZ = 0;
     this.forwardSpeed = 0;
     this.verticalVel = 0;
+    this.chaseCamX = 0;
+    this.chaseCamAlt = 132;
+    this.chaseFocalMult = 1.0;
     this.isDragging = false;
     this.pointerGlideHeld = false;
     this.aimPullRatio = 0.55;
@@ -302,7 +308,7 @@ export class MainScene extends Phaser.Scene {
 
   private isTopRightHudClick(pointer: Phaser.Input.Pointer): boolean {
     const w = this.cameras.main.width;
-    return pointer.y < 68 && pointer.x > w - 235;
+    return pointer.y < 64 && pointer.x > w - 180;
   }
 
   private bindInputs() {
@@ -405,6 +411,12 @@ export class MainScene extends Phaser.Scene {
     } else if (this.phase === 'SKID') {
       this.updateSkidPhysics(dt);
     }
+
+    // Smooth 3rd-person chase camera update
+    this.chaseCamX = Phaser.Math.Linear(this.chaseCamX, this.playerX * 0.56, Math.min(1, 7.5 * dt));
+    this.chaseCamAlt = Phaser.Math.Linear(this.chaseCamAlt, 132 + this.playerAlt * 0.78, Math.min(1, 8.5 * dt));
+    const speedRatio = Phaser.Math.Clamp((this.forwardSpeed - 450) / 1000, 0, 1);
+    this.chaseFocalMult = Phaser.Math.Linear(this.chaseFocalMult, 1.0 - speedRatio * 0.14, Math.min(1, 5 * dt));
 
     // Distance & score
     this.distanceM = Math.floor(this.playerZ / PIXELS_PER_METER);
@@ -739,11 +751,11 @@ export class MainScene extends Phaser.Scene {
     // 5. Roadside winter village houses on left & right borders for speed sensation
     const leftProp = this.add.image(0, 0, 'chimney_house').setDepth(100);
     leftProp.setDisplaySize(160, 160);
-    this.sideProps.push({ sprite: leftProp, x: -490, z: chunkZ + 180 });
+    this.sideProps.push({ sprite: leftProp, x: -395, z: chunkZ + 180 });
 
     const rightProp = this.add.image(0, 0, 'chimney_house').setDepth(100);
     rightProp.setDisplaySize(160, 160);
-    this.sideProps.push({ sprite: rightProp, x: 490, z: chunkZ + 360 });
+    this.sideProps.push({ sprite: rightProp, x: 395, z: chunkZ + 360 });
   }
 
   private spawnGate(z: number, meters: number, isBestFlag: boolean) {
@@ -773,7 +785,7 @@ export class MainScene extends Phaser.Scene {
 
     for (const g of this.gifts) {
       if (g.collected) continue;
-      if (Math.abs(g.z - pz) < 60 && Math.abs(g.x - px) < 92 && Math.abs(g.alt - pAlt) < 72) {
+      if (Math.abs(g.z - pz) < 60 && Math.abs(g.x - px) < 78 && Math.abs(g.alt - pAlt) < 72) {
         g.collected = true;
         const sx = g.sprite.x;
         const sy = g.sprite.y;
@@ -790,7 +802,7 @@ export class MainScene extends Phaser.Scene {
 
     for (const r of this.rings) {
       r.sprite.angle += 45 * dt;
-      if (!r.triggered && Math.abs(r.z - pz) < 65 && Math.abs(r.x - px) < 98 && Math.abs(r.alt - pAlt) < 86) {
+      if (!r.triggered && Math.abs(r.z - pz) < 65 && Math.abs(r.x - px) < 82 && Math.abs(r.alt - pAlt) < 86) {
         r.triggered = true;
         const pts = Math.round(300 * this.activeMount.scoreMult);
         this.bonusScore += pts;
@@ -813,7 +825,7 @@ export class MainScene extends Phaser.Scene {
 
     for (const c of this.cottages) {
       if (c.delivered) continue;
-      if (Math.abs(c.z - pz) < 68 && Math.abs(c.x - px) < 96 && pAlt < 250) {
+      if (Math.abs(c.z - pz) < 68 && Math.abs(c.x - px) < 80 && pAlt < 250) {
         c.delivered = true;
         this.deliveriesCount += 1;
         const pts = Math.round(250 * this.activeChar.deliveryBonusMult * this.activeMount.scoreMult);
@@ -839,7 +851,7 @@ export class MainScene extends Phaser.Scene {
         this.invulnTimer <= 0 &&
         cl.hitCooldown <= 0 &&
         Math.abs(cl.z - pz) < 58 &&
-        Math.abs(cl.x - px) < 92 &&
+        Math.abs(cl.x - px) < 76 &&
         Math.abs(cl.alt - pAlt) < 70
       ) {
         cl.hitCooldown = 1.0;
@@ -923,12 +935,12 @@ export class MainScene extends Phaser.Scene {
     const w = cam.width;
     const h = cam.height;
     const cx = w * 0.5;
-    const horizonY = h * 0.39;
-    const focal = Math.min(w, h) * 0.56;
+    const horizonY = h * 0.34;
+    const focal = w * 0.88 * this.chaseFocalMult;
 
     const camZ = this.playerZ - PLAYER_Z_OFFSET;
-    const camX = this.playerX * 0.45;
-    const camAlt = 118 + this.playerAlt * 0.72;
+    const camX = this.chaseCamX;
+    const camAlt = this.chaseCamAlt;
 
     // Gentle sky pan when switching lanes
     this.skyBg.x = cx - camX * 0.08;
@@ -973,7 +985,7 @@ export class MainScene extends Phaser.Scene {
         pNear.y,
       );
 
-      // Glowing lane divider dashes at -105 and +105
+      // Glowing lane divider dashes at -82.5 and +82.5
       if (altBand) {
         const div = LANE_WIDTH * 0.5;
         [-div, div].forEach((dx) => {
@@ -1091,7 +1103,7 @@ export class MainScene extends Phaser.Scene {
         continue;
       }
       gate.label.setVisible(true);
-      gate.label.setPosition(proj.x - 240 * proj.scale, proj.y - 45 * proj.scale);
+      gate.label.setPosition(proj.x - 175 * proj.scale, proj.y - 45 * proj.scale);
       gate.label.setAlpha(Phaser.Math.Clamp(proj.scale * 2.2, 0.25, 1));
     }
 

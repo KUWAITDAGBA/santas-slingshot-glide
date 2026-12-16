@@ -107,9 +107,9 @@ export class TitleScene extends Phaser.Scene {
     house.setDisplaySize(112, 112);
     this.uiRoot.add([slingshot, house]);
 
-    // Title Header
-    const titleSize = narrow ? 28 : short ? 36 : 42;
-    const titleY = short ? 28 : 38;
+    // Title Header (below top-right mute toggle on portrait screens)
+    const titleSize = narrow ? 26 : short ? 34 : 40;
+    const titleY = narrow ? 62 : short ? 32 : 42;
     const titleText = this.add
       .text(w * 0.5, titleY, Text.title.gameTitle, {
         fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
@@ -119,6 +119,7 @@ export class TitleScene extends Phaser.Scene {
         stroke: '#7f1d1d',
         strokeThickness: 7,
         align: 'center',
+        wordWrap: { width: w - 28 },
       })
       .setOrigin(0.5);
     titleText.enableFilters();
@@ -324,14 +325,14 @@ export class TitleScene extends Phaser.Scene {
 
     // Mute toggle top-right
     this.muteBtn = createPillButton(this, {
-      x: w - 68,
-      y: 30,
-      width: 102,
-      height: 34,
+      x: w - 52,
+      y: 26,
+      width: 84,
+      height: 30,
       label: gameAudio.isMuted() ? Text.hud.soundOff : Text.hud.soundOn,
       fillColor: 0x1e293b,
       borderColor: 0x64748b,
-      fontSize: 12,
+      fontSize: 11,
       onClick: () => {
         gameAudio.toggleMute(this);
         this.buildLayout();
