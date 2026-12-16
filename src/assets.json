@@ -1,3 +1,45 @@
 {
-  "sprites": {}
+  "sprites": {
+    "bg_winter_sky": {
+      "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/background-1797435544465.png"
+    },
+    "santa_sleigh": {
+      "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/character-1797435562169.png"
+    },
+    "slingshot": {
+      "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/item-1797435578067.png"
+    },
+    "gift_box": {
+      "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/item-1797435592674.png"
+    },
+    "chimney_house": {
+      "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/item-1797435616466.png"
+    },
+    "boost_ring": {
+      "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/item-1797435631792.png"
+    },
+    "hazard_cloud": {
+      "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/item-1797435645877.png"
+    }
+  },
+  "audio": {
+    "bgm_winter": {
+      "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/audio-ba056742-16d0-4e50-a56d-5b4f90bcdda5.ogg"
+    },
+    "sfx_launch": {
+      "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/varco-fb0ea117-7a74-4b04-8249-fc035d3800c2.ogg"
+    },
+    "sfx_collect": {
+      "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/varco-35e454b3-d608-4ebf-a6fd-6be9af42557a.ogg"
+    },
+    "sfx_boost": {
+      "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/varco-736a0dd7-8456-45c5-82c0-3c48cd67acce.ogg"
+    },
+    "sfx_hit": {
+      "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/varco-dcfbe544-72f9-41b7-8b39-b47915d871ff.ogg"
+    },
+    "sfx_deliver": {
+      "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/varco-33226f56-13b0-43b6-9cf6-d120f8c2513d.ogg"
+    }
+  }
 }

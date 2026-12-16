@@ -1,5 +1,8 @@
 import Phaser from "phaser";
+import { GameOverScene } from "./scenes/GameOverScene";
+import { HudScene } from "./scenes/HudScene";
 import { MainScene } from "./scenes/MainScene";
+import { TitleScene } from "./scenes/TitleScene";
 
 export const createGame = (parent: string) => {
   const originalSpriteSetDisplaySize = Phaser.GameObjects.Sprite.prototype.setDisplaySize;
@@ -23,7 +26,7 @@ export const createGame = (parent: string) => {
         debug: false,
       },
     },
-    scene: [MainScene],
+    scene: [TitleScene, MainScene, HudScene, GameOverScene],
     scale: {
       mode: Phaser.Scale.RESIZE,
       autoCenter: Phaser.Scale.CENTER_BOTH,
