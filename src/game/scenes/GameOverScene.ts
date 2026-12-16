@@ -11,6 +11,7 @@ import { PixelVfx } from '../vfx/PixelVfx';
 export interface RunSummary {
   distanceM: number;
   score: number;
+  coinsEarned: number;
   gifts: number;
   deliveries: number;
   isNewRecord: boolean;
@@ -24,6 +25,7 @@ export class GameOverScene extends Phaser.Scene {
   private summary: RunSummary = {
     distanceM: 0,
     score: 0,
+    coinsEarned: 0,
     gifts: 0,
     deliveries: 0,
     isNewRecord: false,
@@ -39,6 +41,7 @@ export class GameOverScene extends Phaser.Scene {
     this.summary = {
       distanceM: data?.distanceM ?? 0,
       score: data?.score ?? 0,
+      coinsEarned: data?.coinsEarned ?? 0,
       gifts: data?.gifts ?? 0,
       deliveries: data?.deliveries ?? 0,
       isNewRecord: Boolean(data?.isNewRecord),
@@ -92,7 +95,7 @@ export class GameOverScene extends Phaser.Scene {
     const activeMount = getMountById(this.summary.mountId);
 
     const cardW = Math.min(500, w - 40);
-    const cardH = Math.min(490, h - 48);
+    const cardH = Math.min(530, h - 40);
     const cx = w * 0.5;
     const cy = h * 0.5;
 
@@ -147,6 +150,11 @@ export class GameOverScene extends Phaser.Scene {
         label: Text.gameOver.scoreLabel,
         value: formatText(Text.gameOver.scoreValue, { score: this.summary.score }),
         color: '#38bdf8',
+      },
+      {
+        label: Text.gameOver.coinsLabel,
+        value: formatText(Text.gameOver.coinsValue, { coins: this.summary.coinsEarned }),
+        color: '#facc15',
       },
       {
         label: Text.gameOver.giftsLabel,

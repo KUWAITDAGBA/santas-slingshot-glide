@@ -99,6 +99,9 @@ export class MainScene extends Phaser.Scene {
   private activeChar!: CharacterDef;
   private activeMount!: MountDef;
   private maxBoost = BASE_MAX_BOOST;
+  private upgradeLaunchMult = 1;
+  private upgradeGlideMult = 1;
+  private upgradeCoinMult = 1;
 
   private phase: PlayPhase = 'AIM';
 
@@ -166,7 +169,10 @@ export class MainScene extends Phaser.Scene {
     const records = loadRecords();
     this.activeChar = getCharacterById(data?.characterId ?? records.characterId);
     this.activeMount = getMountById(data?.mountId ?? records.mountId);
-    this.maxBoost = BASE_MAX_BOOST + this.activeChar.boostBonus;
+    this.upgradeLaunchMult = 1 + (records.slingshotLevel - 1) * 0.08;
+    this.upgradeGlideMult = 1 + (records.glideLevel - 1) * 0.09;
+    this.upgradeCoinMult = 1 + (records.incomeLevel - 1) * 0.25;
+    this.maxBoost = BASE_MAX_BOOST + this.activeChar.boostBonus + (records.glideLevel - 1) * 15;
   }
 
   preload() {
@@ -368,7 +374,7 @@ export class MainScene extends Phaser.Scene {
   private launchForward() {
     if (this.phase !== 'AIM') return;
     const power = Phaser.Math.Clamp(this.aimPullRatio, 0.25, 1);
-    const launchMult = this.activeChar.launchMult * this.activeMount.launchMult;
+    const launchMult = this.activeChar.launchMult * this.activeMount.launchMult * this.upgradeLaunchMult;
 
     this.forwardSpeed = (580 + power * 520) * launchMult;
     this.verticalVel = (260 + power * 240) * launchMult;
@@ -488,8 +494,8 @@ export class MainScene extends Phaser.Scene {
       (this.cursors && this.cursors.down.isDown) ||
       (this.keyS && this.keyS.isDown);
 
-    const liftMult = this.activeChar.glideLiftMult * this.activeMount.glideLiftMult;
-    const thrustMult = this.activeMount.boostThrustMult;
+    const liftMult = this.activeChar.glideLiftMult * this.activeMount.glideLiftMult * this.upgradeGlideMult;
+    const thrustMult = this.activeMount.boostThrustMult * this.upgradeGlideMult;
 
     // Forward speed decay in air
     this.forwardSpeed = Math.max(0, this.forwardSpeed * Math.pow(0.994, dt * 60));
@@ -602,12 +608,22 @@ export class MainScene extends Phaser.Scene {
 
     const prev = loadRecords();
     const isNewRecord = this.distanceM > prev.bestDistance;
+    const coinsEarned = Math.max(
+      15,
+      Math.round((this.distanceM * 0.28 + this.giftsCollected * 10 + this.deliveriesCount * 18) * this.upgradeCoinMult),
+    );
+    const gemsEarned = (isNewRecord ? 2 : 0) + (this.deliveriesCount >= 3 ? 1 : 0);
+
     saveRecords({
+      ...prev,
       bestDistance: Math.max(prev.bestDistance, this.distanceM),
       bestScore: Math.max(prev.bestScore, this.score),
-      muted: prev.muted,
       characterId: this.activeChar.id,
       mountId: this.activeMount.id,
+      coins: prev.coins + coinsEarned,
+      gems: prev.gems + gemsEarned,
+      totalDistance: prev.totalDistance + this.distanceM,
+      chestReady: true,
     });
 
     this.events.emit('hud:banner', Text.feedback.touchdown, '#bae6fd');
@@ -618,6 +634,7 @@ export class MainScene extends Phaser.Scene {
       this.scene.start('GameOverScene', {
         distanceM: this.distanceM,
         score: this.score,
+        coinsEarned,
         gifts: this.giftsCollected,
         deliveries: this.deliveriesCount,
         isNewRecord,
@@ -1213,7 +1230,7 @@ export class MainScene extends Phaser.Scene {
 
           // 3D perspective launch arc preview
           const power = Phaser.Math.Clamp(this.aimPullRatio, 0.25, 1);
-          const launchMult = this.activeChar.launchMult * this.activeMount.launchMult;
+          const launchMult = this.activeChar.launchMult * this.activeMount.launchMult * this.upgradeLaunchMult;
           const simFwd = (580 + power * 520) * launchMult;
           const simVert = (260 + power * 240) * launchMult;
           const simX = this.aimSteerOffset * 120;

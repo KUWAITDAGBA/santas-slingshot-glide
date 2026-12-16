@@ -101,6 +101,15 @@
     },
     "rear_mount_tree": {
       "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/item-1797438285656.png"
+    },
+    "ui_chest": {
+      "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/item-1797451607462.png"
+    },
+    "ui_coin": {
+      "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/item-1797451622099.png"
+    },
+    "ui_gem": {
+      "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/item-1797451636085.png"
     }
   },
   "audio": {
