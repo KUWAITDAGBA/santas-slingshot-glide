@@ -242,7 +242,7 @@ export class MainScene extends Phaser.Scene {
       this.input.off('pointerup');
     });
 
-    this.spawnCursorZ = 420;
+    this.spawnCursorZ = 680;
     this.ensureWorldAhead();
     if (this.bestDistance > 0) {
       this.spawnGate(this.bestDistance * PIXELS_PER_METER, this.bestDistance, true);
@@ -633,7 +633,7 @@ export class MainScene extends Phaser.Scene {
 
     while (this.spawnCursorZ < horizonZ) {
       this.spawnChunk(this.spawnCursorZ);
-      this.spawnCursorZ += 480;
+      this.spawnCursorZ += 580;
       this.chunkIndex++;
     }
 
@@ -701,21 +701,24 @@ export class MainScene extends Phaser.Scene {
       delivered: false,
     });
 
-    // 2. Subway-style line of 4 gifts down a lane (either low or aerial)
-    const giftLane = Phaser.Math.Between(-1, 1);
-    const giftX = giftLane * LANE_WIDTH;
-    const giftAlt = Phaser.Math.Between(0, 1) === 0 ? 35 : Phaser.Math.Between(110, 220);
-    for (let i = 0; i < 4; i++) {
-      const gift = this.add.image(0, 0, 'gift_box').setDepth(300);
-      gift.setDisplaySize(54, 54);
-      this.gifts.push({
-        sprite: gift,
-        x: giftX,
-        alt: giftAlt + Math.sin((i / 3) * Math.PI) * 35,
-        z: chunkZ + 80 + i * 75,
-        phaseOffset: i * 0.6 + chunkZ * 0.01,
-        collected: false,
-      });
+    // 2. Spaced gift pickups (1-2 per chunk so lanes stay clear and readable)
+    if (this.chunkIndex % 2 === 0) {
+      const giftLane = Phaser.Math.Between(-1, 1);
+      const giftX = giftLane * LANE_WIDTH;
+      const giftAlt = Phaser.Math.Between(0, 1) === 0 ? 40 : Phaser.Math.Between(115, 210);
+      const giftCount = 2;
+      for (let i = 0; i < giftCount; i++) {
+        const gift = this.add.image(0, 0, 'gift_box').setDepth(300);
+        gift.setDisplaySize(36, 36);
+        this.gifts.push({
+          sprite: gift,
+          x: giftX,
+          alt: giftAlt + i * 24,
+          z: chunkZ + 110 + i * 145,
+          phaseOffset: i * 0.8 + chunkZ * 0.01,
+          collected: false,
+        });
+      }
     }
 
     // 3. Peppermint Boost Ring every 2nd chunk
@@ -794,9 +797,9 @@ export class MainScene extends Phaser.Scene {
         const sy = g.sprite.y;
         g.sprite.destroy();
         this.giftsCollected += 1;
-        const pts = Math.round(100 * this.activeChar.giftScoreMult * this.activeMount.scoreMult);
+        const pts = Math.round(150 * this.activeChar.giftScoreMult * this.activeMount.scoreMult);
         this.bonusScore += pts;
-        this.boostFuel = Math.min(this.maxBoost, this.boostFuel + 14);
+        this.boostFuel = Math.min(this.maxBoost, this.boostFuel + 20);
         gameAudio.playSfx(this, 'sfx_collect', 0.65);
         PixelVfx.play(this, 'collect-burst', sx, sy, { scale: 2, depth: 890 });
         this.spawnFloatingText(sx, sy - 24, formatText(Text.feedback.giftPickup, { pts }), '#fde047');
@@ -1050,14 +1053,14 @@ export class MainScene extends Phaser.Scene {
         continue;
       }
       g.sprite.setVisible(true);
-      const sz = 58 * proj.scale;
+      const sz = 36 * proj.scale;
       g.sprite.setPosition(proj.x, proj.y);
       g.sprite.setDisplaySize(sz, sz);
       g.sprite.setDepth(800 - Math.min(790, Math.round(proj.dz * 0.3)));
 
       if (shProj) {
-        this.shadowGfx.fillStyle(0x0f172a, 0.32);
-        this.shadowGfx.fillEllipse(shProj.x, shProj.y, 44 * shProj.scale, 14 * shProj.scale);
+        this.shadowGfx.fillStyle(0x0f172a, 0.3);
+        this.shadowGfx.fillEllipse(shProj.x, shProj.y, 28 * shProj.scale, 10 * shProj.scale);
       }
     }
 
