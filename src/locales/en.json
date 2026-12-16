@@ -1,17 +1,57 @@
 {
   "title": {
     "gameTitle": "Santa's Slingshot Glide",
-    "subtitle": "Launch from the North Pole & deliver Christmas magic!",
-    "playButton": "LAUNCH SLEIGH",
+    "subtitle": "Pick your holiday hero & ride, then launch across the winter sky!",
+    "playButton": "LAUNCH!",
+    "customizeButton": "CHARACTER & RIDE",
     "bestDistance": "Best Distance: {m}m",
     "bestScore": "Best Score: {score}",
+    "selectedCombo": "{character} riding {mount}",
     "step1Title": "1. Pull & Aim",
-    "step1Desc": "Drag Santa back in the slingshot",
+    "step1Desc": "Drag back in the slingshot",
     "step2Title": "2. Glide & Boost",
     "step2Desc": "Hold Space / Click to soar, Down to dive",
     "step3Title": "3. Deliver & Ring",
     "step3Desc": "Hit chimneys & peppermint rings for lift",
-    "loading": "Preparing Sleigh..."
+    "loading": "Preparing Ride..."
+  },
+  "select": {
+    "characterHeading": "PICK YOUR CHARACTER",
+    "mountHeading": "PICK WHAT TO CLIMB ON",
+    "readyCombo": "{character}  •  {mount}",
+    "perkLine": "{charPerk}  •  {mountPerk}"
+  },
+  "characters": {
+    "santa": "Santa",
+    "grinch": "Grinch",
+    "penguin": "Penguin",
+    "reindeer": "Reindeer",
+    "rudolph": "Rudolph",
+    "gingerbread": "Gingerbread Man",
+    "snowman": "Snowman",
+    "scrooge": "Scrooge"
+  },
+  "mounts": {
+    "reindeer": "Reindeer",
+    "gift": "Gift Box",
+    "cookie": "Round Cookie",
+    "sledge": "Santa Sledge",
+    "tree": "Christmas Tree"
+  },
+  "perks": {
+    "charSanta": "+10% Chimney Bonus",
+    "charGrinch": "+8% Launch Snap",
+    "charPenguin": "+12% Glide Lift",
+    "charReindeer": "+8% Air Speed",
+    "charRudolph": "+15 Max Boost",
+    "charGingerbread": "Featherweight Glide",
+    "charSnowman": "+10% Cold Resistance",
+    "charScrooge": "+15% Gift Score",
+    "mountReindeer": "+10% Dash Speed",
+    "mountGift": "+12% Bonus Points",
+    "mountCookie": "+14% Smooth Float",
+    "mountSledge": "+15% Boost Thrust",
+    "mountTree": "+10% Launch Power"
   },
   "hud": {
     "distance": "{m} m",
@@ -22,7 +62,7 @@
     "speed": "{kmh} km/h",
     "altitude": "Alt {m}m",
     "powerAngle": "Power {power}%  •  {angle}°",
-    "aimHint": "Drag Santa back & release to launch!",
+    "aimHint": "Drag back & release to launch!",
     "glideHint": "Hold SPACE / CLICK to glide & boost  •  DOWN to dive",
     "restartKey": "R: Retry",
     "soundOn": "SFX: ON",
@@ -36,11 +76,13 @@
     "boostRing": "TURBO RING! +{pts}",
     "stormHit": "ICE STORM!",
     "newRecord": "NEW DISTANCE RECORD!",
-    "touchdown": "SLEIGH LANDED!"
+    "touchdown": "LANDED!"
   },
   "gameOver": {
     "heading": "Flight Complete!",
     "newRecordBadge": "NEW RECORD!",
+    "comboLabel": "Rider & Ride",
+    "comboValue": "{character} on {mount}",
     "distanceLabel": "Distance Flown",
     "distanceValue": "{m} m",
     "scoreLabel": "Total Score",
@@ -52,6 +94,6 @@
     "bestDistanceLabel": "Personal Best",
     "bestDistanceValue": "{m} m",
     "playAgainButton": "FLY AGAIN",
-    "menuButton": "MAIN MENU"
+    "menuButton": "CHANGE HERO"
   }
 }

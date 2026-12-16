@@ -1,11 +1,19 @@
 import Phaser from 'phaser';
 import Text from '../../locales/en.json';
-import { PixelVfx } from '../vfx/PixelVfx';
+import {
+  getCharacterById,
+  getMountById,
+  type CharacterDef,
+  type CharacterId,
+  type MountDef,
+  type MountId,
+} from '../data/roster';
 import { preloadGameAssets } from '../utils/assetLoader';
 import { gameAudio } from '../utils/audio';
 import { formatText } from '../utils/i18n';
 import { loadRecords, saveRecords } from '../utils/storage';
 import { createScrollingSky } from '../utils/ui';
+import { PixelVfx } from '../vfx/PixelVfx';
 import type { HudState } from './HudScene';
 
 type PlayPhase = 'AIM' | 'FLIGHT' | 'SKID' | 'ENDED';
@@ -48,7 +56,7 @@ const WORLD_GRAVITY_Y = 780;
 const MAX_PULL_DIST = 175;
 const MIN_PULL_DIST = 26;
 const LAUNCH_POWER = 7.4;
-const MAX_BOOST = 100;
+const BASE_MAX_BOOST = 100;
 
 export class MainScene extends Phaser.Scene {
   private sky!: ReturnType<typeof createScrollingSky>;
@@ -59,8 +67,13 @@ export class MainScene extends Phaser.Scene {
   private trailGfx!: Phaser.GameObjects.Graphics;
 
   private slingshotImg!: Phaser.GameObjects.Image;
-  private santa!: Phaser.Physics.Arcade.Image;
-  private santaGlow: any = null;
+  private mountSprite!: Phaser.Physics.Arcade.Image;
+  private riderSprite!: Phaser.GameObjects.Image;
+  private mountGlow: any = null;
+
+  private activeChar!: CharacterDef;
+  private activeMount!: MountDef;
+  private maxBoost = BASE_MAX_BOOST;
 
   private phase: PlayPhase = 'AIM';
   private groundY = 600;
@@ -71,7 +84,7 @@ export class MainScene extends Phaser.Scene {
   private pointerGlideHeld = false;
   private aimOffsetX = -95;
   private aimOffsetY = 55;
-  private boostFuel = MAX_BOOST;
+  private boostFuel = BASE_MAX_BOOST;
   private score = 0;
   private bonusScore = 0;
   private giftsCollected = 0;
@@ -108,6 +121,13 @@ export class MainScene extends Phaser.Scene {
     super({ key: 'MainScene' });
   }
 
+  init(data?: { characterId?: CharacterId; mountId?: MountId }) {
+    const records = loadRecords();
+    this.activeChar = getCharacterById(data?.characterId ?? records.characterId);
+    this.activeMount = getMountById(data?.mountId ?? records.mountId);
+    this.maxBoost = BASE_MAX_BOOST + this.activeChar.boostBonus;
+  }
+
   preload() {
     preloadGameAssets(this);
     PixelVfx.preload(this, ['snow', 'poof', 'collect-burst', 'snowflake-burst', 'heavy-landing', 'hit-spark']);
@@ -126,14 +146,11 @@ export class MainScene extends Phaser.Scene {
     this.physics.world.setBounds(0, -2400, 1_000_000, 2400 + this.groundY + 200);
     cam.setBounds(0, -2400, 1_000_000, 2400 + cam.height + 200);
 
-    // Overscan 1.55 so zoom-out to 0.72 never shows edges
     this.sky = createScrollingSky(this, 0, 1.55);
     cam.filters.external.addVignette(0.5, 0.5, 0.95, 0.28);
 
-    // Snow overlay
     PixelVfx.play(this, 'snow', 0, 0, { depth: 900 });
 
-    // Terrain & slingshot graphics
     this.groundGfx = this.add.graphics().setDepth(40);
     this.backBandGfx = this.add.graphics().setDepth(15);
     this.trajectoryGfx = this.add.graphics().setDepth(18);
@@ -143,16 +160,22 @@ export class MainScene extends Phaser.Scene {
     this.slingshotImg = this.add.image(this.anchorX, this.groundY - 78, 'slingshot').setDepth(20);
     this.slingshotImg.setDisplaySize(130, 174);
 
-    // Santa physics object
-    this.santa = this.physics.add.image(this.anchorX, this.anchorY, 'santa_sleigh').setDepth(28);
-    this.santa.setDisplaySize(96, 96);
-    const body = this.santa.body as Phaser.Physics.Arcade.Body;
+    // Selected Mount (physics body) + Selected Character (rider)
+    this.mountSprite = this.physics.add
+      .image(this.anchorX, this.anchorY, this.activeMount.textureKey)
+      .setDepth(28);
+    this.mountSprite.setDisplaySize(this.activeMount.width, this.activeMount.height);
+    const body = this.mountSprite.body as Phaser.Physics.Arcade.Body;
     body.setAllowGravity(false);
     body.setCollideWorldBounds(false);
     body.setSize(68, 52, true);
 
-    this.santa.enableFilters();
-    this.santaGlow = this.santa.filters.internal.addGlow(0xfbbf24, 2, 0, 1);
+    this.mountSprite.enableFilters();
+    this.mountGlow = this.mountSprite.filters.internal.addGlow(this.activeMount.glowColor, 2, 0, 1);
+
+    this.riderSprite = this.add.image(this.anchorX, this.anchorY, this.activeChar.textureKey).setDepth(29);
+    this.riderSprite.setDisplaySize(this.activeMount.riderScale, this.activeMount.riderScale);
+    this.syncRiderToMount();
 
     // Personal best flag in the snow
     const records = loadRecords();
@@ -161,7 +184,6 @@ export class MainScene extends Phaser.Scene {
       this.spawnBestFlag(this.anchorX + this.bestDistance * PIXELS_PER_METER, this.bestDistance);
     }
 
-    // Input setup
     if (this.input.keyboard) {
       this.cursors = this.input.keyboard.createCursorKeys();
       this.keySpace = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
@@ -172,7 +194,6 @@ export class MainScene extends Phaser.Scene {
 
     this.bindPointerInputs();
 
-    // Launch HUD overlay
     if (this.scene.isActive('HudScene')) {
       this.scene.stop('HudScene');
     }
@@ -190,12 +211,25 @@ export class MainScene extends Phaser.Scene {
       this.input.off('pointerup');
     });
 
-    // Pre-populate initial village/sky ahead
     this.spawnCursorX = this.anchorX + 340;
     this.ensureWorldAhead();
     this.drawGround();
     this.drawSlingshotAndTrajectory();
     this.emitHud();
+  }
+
+  private syncRiderToMount() {
+    if (!this.mountSprite || !this.riderSprite) return;
+    const rad = Phaser.Math.DegToRad(this.mountSprite.angle);
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const ox = this.activeMount.saddleOffsetX;
+    const oy = this.activeMount.saddleOffsetY;
+    this.riderSprite.setPosition(
+      this.mountSprite.x + ox * cos - oy * sin,
+      this.mountSprite.y + ox * sin + oy * cos,
+    );
+    this.riderSprite.setAngle(this.mountSprite.angle);
   }
 
   private resetRunState() {
@@ -204,7 +238,7 @@ export class MainScene extends Phaser.Scene {
     this.pointerGlideHeld = false;
     this.aimOffsetX = -95;
     this.aimOffsetY = 55;
-    this.boostFuel = MAX_BOOST;
+    this.boostFuel = this.maxBoost;
     this.score = 0;
     this.bonusScore = 0;
     this.giftsCollected = 0;
@@ -228,12 +262,19 @@ export class MainScene extends Phaser.Scene {
 
   private restartRun() {
     this.scene.stop('HudScene');
-    this.scene.restart();
+    this.scene.restart({
+      characterId: this.activeChar.id,
+      mountId: this.activeMount.id,
+    });
   }
 
   private isTopRightHudClick(pointer: Phaser.Input.Pointer): boolean {
     const w = this.cameras.main.width;
     return pointer.y < 68 && pointer.x > w - 235;
+  }
+
+  private getLaunchMultiplier(): number {
+    return LAUNCH_POWER * this.activeChar.launchMult * this.activeMount.launchMult;
   }
 
   private bindPointerInputs() {
@@ -259,7 +300,7 @@ export class MainScene extends Phaser.Scene {
       this.pointerGlideHeld = false;
       if (this.phase === 'AIM' && this.isDragging) {
         this.isDragging = false;
-        const pullDist = Math.hypot(this.santa.x - this.anchorX, this.santa.y - this.anchorY);
+        const pullDist = Math.hypot(this.mountSprite.x - this.anchorX, this.mountSprite.y - this.anchorY);
         if (pullDist >= MIN_PULL_DIST) {
           this.launchSleigh();
         } else {
@@ -274,7 +315,6 @@ export class MainScene extends Phaser.Scene {
     let dx = worldPt.x - this.anchorX;
     let dy = worldPt.y - this.anchorY;
 
-    // Keep pull behind/below anchor so launch always goes forward & upward (8°..74°)
     if (dx > -18) dx = -18;
     if (dy < 8) dy = 8;
 
@@ -291,30 +331,33 @@ export class MainScene extends Phaser.Scene {
 
     this.aimOffsetX = -Math.cos(clampedRad) * finalDist;
     this.aimOffsetY = Math.sin(clampedRad) * finalDist;
-    this.santa.setPosition(this.anchorX + this.aimOffsetX, this.anchorY + this.aimOffsetY);
-    this.santa.setAngle(-Phaser.Math.RadToDeg(clampedRad) * 0.45);
+    this.mountSprite.setPosition(this.anchorX + this.aimOffsetX, this.anchorY + this.aimOffsetY);
+    this.mountSprite.setAngle(-Phaser.Math.RadToDeg(clampedRad) * 0.45);
+    this.syncRiderToMount();
   }
 
   private snapBackToAnchor() {
     this.tweens.add({
-      targets: this.santa,
+      targets: this.mountSprite,
       x: this.anchorX,
       y: this.anchorY,
       angle: 0,
       duration: 180,
       ease: 'Back.easeOut',
+      onUpdate: () => this.syncRiderToMount(),
     });
   }
 
   private launchSleigh() {
     if (this.phase !== 'AIM') return;
-    const dx = this.anchorX - this.santa.x;
-    const dy = this.anchorY - this.santa.y;
-    const vx = dx * LAUNCH_POWER;
-    const vy = dy * LAUNCH_POWER;
+    const dx = this.anchorX - this.mountSprite.x;
+    const dy = this.anchorY - this.mountSprite.y;
+    const mult = this.getLaunchMultiplier();
+    const vx = dx * mult;
+    const vy = dy * mult;
 
     this.phase = 'FLIGHT';
-    const body = this.santa.body as Phaser.Physics.Arcade.Body;
+    const body = this.mountSprite.body as Phaser.Physics.Arcade.Body;
     body.setAllowGravity(true);
     body.setVelocity(vx, vy);
 
@@ -327,7 +370,7 @@ export class MainScene extends Phaser.Scene {
     this.cameras.main.shake(150, 0.008);
 
     const cam = this.cameras.main;
-    cam.startFollow(this.santa, true, 0.14, 0.14, -cam.width * 0.22, 40);
+    cam.startFollow(this.mountSprite, true, 0.14, 0.14, -cam.width * 0.22, 40);
   }
 
   update(_time: number, delta: number) {
@@ -339,39 +382,40 @@ export class MainScene extends Phaser.Scene {
       return;
     }
 
-    // Parallax sky tracks camera scroll smoothly
     const scrollDelta = cam.scrollX - this.lastCamX;
     this.lastCamX = cam.scrollX;
     this.sky.update(scrollDelta * 0.22, cam.width, cam.height);
 
     if (this.phase === 'AIM') {
       this.handleAimKeyboard(dt);
+      this.syncRiderToMount();
       this.drawSlingshotAndTrajectory();
       this.emitHud();
       return;
     }
 
-    const body = this.santa.body as Phaser.Physics.Arcade.Body;
+    const body = this.mountSprite.body as Phaser.Physics.Arcade.Body;
 
     if (this.phase === 'FLIGHT') {
       this.updateFlightPhysics(dt, body);
       this.ensureWorldAhead();
       this.updateWorldObjects(dt, body);
-      this.checkGroundContact(dt, body);
+      this.checkGroundContact(body);
       this.updateCameraZoom(dt, body);
     } else if (this.phase === 'SKID') {
       this.updateSkidPhysics(dt, body);
     }
 
-    // Update distance & score
-    const flownPx = Math.max(0, this.santa.x - this.anchorX);
+    this.syncRiderToMount();
+
+    const flownPx = Math.max(0, this.mountSprite.x - this.anchorX);
     this.distanceM = Math.floor(flownPx / PIXELS_PER_METER);
     this.score = this.distanceM * 10 + this.bonusScore;
 
     if (this.bestDistance > 0 && !this.passedRecord && this.distanceM > this.bestDistance) {
       this.passedRecord = true;
       gameAudio.playSfx(this, 'sfx_deliver', 0.7);
-      PixelVfx.play(this, 'collect-burst', this.santa.x, this.santa.y, { scale: 2, depth: 55 });
+      PixelVfx.play(this, 'collect-burst', this.mountSprite.x, this.mountSprite.y, { scale: 2, depth: 55 });
       this.events.emit('hud:banner', Text.feedback.newRecord, '#fde047');
     }
 
@@ -406,14 +450,14 @@ export class MainScene extends Phaser.Scene {
         this.aimOffsetX *= s;
         this.aimOffsetY *= s;
       }
-      this.santa.setPosition(this.anchorX + this.aimOffsetX, this.anchorY + this.aimOffsetY);
+      this.mountSprite.setPosition(this.anchorX + this.aimOffsetX, this.anchorY + this.aimOffsetY);
       const angleDeg = Phaser.Math.RadToDeg(Math.atan2(this.aimOffsetY, -this.aimOffsetX));
-      this.santa.setAngle(-angleDeg * 0.45);
+      this.mountSprite.setAngle(-angleDeg * 0.45);
     }
 
     if (this.keySpace && Phaser.Input.Keyboard.JustDown(this.keySpace)) {
-      if (Math.hypot(this.santa.x - this.anchorX, this.santa.y - this.anchorY) < MIN_PULL_DIST) {
-        this.santa.setPosition(this.anchorX - 140, this.anchorY + 85);
+      if (Math.hypot(this.mountSprite.x - this.anchorX, this.mountSprite.y - this.anchorY) < MIN_PULL_DIST) {
+        this.mountSprite.setPosition(this.anchorX - 140, this.anchorY + 85);
       }
       this.launchSleigh();
     }
@@ -430,7 +474,6 @@ export class MainScene extends Phaser.Scene {
     let vx = body.velocity.x;
     let vy = body.velocity.y;
 
-    // Gentle aerodynamic forward drag
     vx *= Math.pow(0.994, dt * 60);
 
     const glideInput =
@@ -443,30 +486,31 @@ export class MainScene extends Phaser.Scene {
       (this.cursors && this.cursors.down.isDown) ||
       (this.keyS && this.keyS.isDown);
 
+    const liftMult = this.activeChar.glideLiftMult * this.activeMount.glideLiftMult;
+    const thrustMult = this.activeMount.boostThrustMult;
     let activelyBoosting = false;
 
     if (diveInput) {
       vy += 880 * dt;
       vx += 95 * dt;
       this.trailPoints.push({
-        x: this.santa.x - 32,
-        y: this.santa.y + 4,
+        x: this.mountSprite.x - 32,
+        y: this.mountSprite.y + 4,
         life: 0.25,
         color: 0xbae6fd,
         size: 4,
       });
     } else if (glideInput) {
-      // Aerodynamic wing glide: convert downward fall into forward momentum & cap fall speed
       if (vy > 80) {
-        vx += Math.min(vy, 480) * 0.24 * dt;
-        vy = Phaser.Math.Linear(vy, 130, Math.min(1, 5.5 * dt));
+        vx += Math.min(vy, 480) * 0.24 * liftMult * dt;
+        vy = Phaser.Math.Linear(vy, 130 / liftMult, Math.min(1, 5.5 * dt));
       }
 
       if (this.boostFuel > 0) {
         activelyBoosting = true;
         this.boostFuel = Math.max(0, this.boostFuel - 26 * dt);
-        vx = Math.min(1550, vx + 430 * dt);
-        vy = Math.max(-640, vy - 870 * dt);
+        vx = Math.min(1700, vx + 430 * thrustMult * dt);
+        vy = Math.max(-660, vy - 870 * liftMult * dt);
 
         if (this.boostSfxTimer <= 0) {
           gameAudio.playSfx(this, 'sfx_boost', 0.35, 1.08);
@@ -474,17 +518,16 @@ export class MainScene extends Phaser.Scene {
         }
 
         this.trailPoints.push({
-          x: this.santa.x - 38,
-          y: this.santa.y + Phaser.Math.Between(-8, 10),
+          x: this.mountSprite.x - 38,
+          y: this.mountSprite.y + Phaser.Math.Between(-8, 10),
           life: 0.42,
-          color: Math.random() > 0.4 ? 0xfacc15 : 0xf97316,
+          color: Math.random() > 0.4 ? this.activeChar.trailColor : 0xf97316,
           size: Phaser.Math.Between(5, 8),
         });
       } else {
-        // Gentle white magic glide trail even when boost fuel is 0
         this.trailPoints.push({
-          x: this.santa.x - 34,
-          y: this.santa.y + 8,
+          x: this.mountSprite.x - 34,
+          y: this.mountSprite.y + 8,
           life: 0.28,
           color: 0xe0f2fe,
           size: 4,
@@ -492,11 +535,11 @@ export class MainScene extends Phaser.Scene {
       }
     }
 
-    vx = Math.max(0, Math.min(1650, vx));
+    vx = Math.max(0, Math.min(1750, vx));
     body.setVelocity(vx, vy);
 
-    if (this.santaGlow) {
-      this.santaGlow.outerStrength = activelyBoosting ? 7 : glideInput ? 4 : 2;
+    if (this.mountGlow) {
+      this.mountGlow.outerStrength = activelyBoosting ? 7 : glideInput ? 4 : 2;
     }
 
     const targetAngle = Phaser.Math.Clamp(
@@ -504,36 +547,34 @@ export class MainScene extends Phaser.Scene {
       -38,
       44,
     );
-    this.santa.angle = Phaser.Math.Linear(this.santa.angle, targetAngle, Math.min(1, 10 * dt));
+    this.mountSprite.angle = Phaser.Math.Linear(this.mountSprite.angle, targetAngle, Math.min(1, 10 * dt));
   }
 
-  private checkGroundContact(dt: number, body: Phaser.Physics.Arcade.Body) {
+  private checkGroundContact(body: Phaser.Physics.Arcade.Body) {
     const floorY = this.groundY - 30;
-    if (this.santa.y < floorY) return;
+    if (this.mountSprite.y < floorY) return;
 
-    this.santa.y = floorY;
+    this.mountSprite.y = floorY;
     const vx = body.velocity.x;
     const vy = body.velocity.y;
 
     if (vy > 140 && vx > 280) {
-      // Bounce/skip across the snow
       body.setVelocity(vx * 0.82, -Math.min(260, vy * 0.42));
-      PixelVfx.play(this, 'heavy-landing', this.santa.x, this.groundY - 8, { scale: 1, depth: 50 });
+      PixelVfx.play(this, 'heavy-landing', this.mountSprite.x, this.groundY - 8, { scale: 1, depth: 50 });
       this.cameras.main.shake(90, 0.006);
       gameAudio.playSfx(this, 'sfx_hit', 0.3, 1.25);
       return;
     }
 
-    // Enter snow skid
     this.phase = 'SKID';
     body.setAllowGravity(false);
     body.setVelocity(vx, 0);
-    PixelVfx.play(this, 'heavy-landing', this.santa.x, this.groundY - 8, { scale: 1, depth: 50 });
+    PixelVfx.play(this, 'heavy-landing', this.mountSprite.x, this.groundY - 8, { scale: 1, depth: 50 });
   }
 
   private updateSkidPhysics(dt: number, body: Phaser.Physics.Arcade.Body) {
-    this.santa.y = this.groundY - 30;
-    this.santa.angle = Phaser.Math.Linear(this.santa.angle, 0, Math.min(1, 12 * dt));
+    this.mountSprite.y = this.groundY - 30;
+    this.mountSprite.angle = Phaser.Math.Linear(this.mountSprite.angle, 0, Math.min(1, 12 * dt));
 
     const nextVx = Math.max(0, body.velocity.x - 420 * dt);
     body.setVelocity(nextVx, 0);
@@ -542,7 +583,7 @@ export class MainScene extends Phaser.Scene {
     if (nextVx > 60 && this.skidPuffTimer <= 0) {
       this.skidPuffTimer = 0.06;
       this.trailPoints.push({
-        x: this.santa.x - 24,
+        x: this.mountSprite.x - 24,
         y: this.groundY - 8,
         life: 0.35,
         color: 0xf8fafc,
@@ -566,6 +607,8 @@ export class MainScene extends Phaser.Scene {
       bestDistance: Math.max(prev.bestDistance, this.distanceM),
       bestScore: Math.max(prev.bestScore, this.score),
       muted: prev.muted,
+      characterId: this.activeChar.id,
+      mountId: this.activeMount.id,
     });
 
     this.events.emit('hud:banner', Text.feedback.touchdown, '#bae6fd');
@@ -579,13 +622,15 @@ export class MainScene extends Phaser.Scene {
         gifts: this.giftsCollected,
         deliveries: this.deliveriesCount,
         isNewRecord,
+        characterId: this.activeChar.id,
+        mountId: this.activeMount.id,
       });
     });
   }
 
   private updateCameraZoom(dt: number, body: Phaser.Physics.Arcade.Body) {
     const cam = this.cameras.main;
-    const alt = Math.max(0, this.groundY - this.santa.y);
+    const alt = Math.max(0, this.groundY - this.mountSprite.y);
     const speed = Math.hypot(body.velocity.x, body.velocity.y);
     const zoomAlt = Phaser.Math.Clamp(1 - (alt - 160) / 1400, 0.72, 1);
     const zoomSpeed = Phaser.Math.Clamp(1 - (speed - 650) / 3600, 0.78, 1);
@@ -594,21 +639,19 @@ export class MainScene extends Phaser.Scene {
   }
 
   private ensureWorldAhead() {
-    const targetX = this.santa.x + 2400;
+    const targetX = this.mountSprite.x + 2400;
     while (this.spawnCursorX < targetX) {
       this.spawnChunk(this.spawnCursorX);
       this.spawnCursorX += 580;
       this.chunkIndex++;
     }
 
-    // Distance signposts every 100m
     while (this.anchorX + this.nextMarkerM * PIXELS_PER_METER < targetX) {
       const mx = this.anchorX + this.nextMarkerM * PIXELS_PER_METER;
       this.spawnDistanceMarker(mx, this.nextMarkerM);
       this.nextMarkerM += 100;
     }
 
-    // Cull passed objects behind camera
     const cullX = this.cameras.main.scrollX - 600;
     this.gifts = this.gifts.filter((g) => {
       if (g.sprite.x < cullX || g.collected) {
@@ -650,7 +693,6 @@ export class MainScene extends Phaser.Scene {
   }
 
   private spawnChunk(chunkX: number) {
-    // 1. Cozy Chimney Cottage on the snow
     const houseX = chunkX + Phaser.Math.Between(60, 200);
     const houseY = this.groundY - 58;
     const house = this.add.image(houseX, houseY, 'chimney_house').setDepth(22);
@@ -669,7 +711,6 @@ export class MainScene extends Phaser.Scene {
       delivered: false,
     });
 
-    // 2. Arc of collectible Gift Boxes
     const arcCount = Phaser.Math.Between(3, 4);
     const arcBaseY = this.groundY - Phaser.Math.Between(170, 390);
     for (let i = 0; i < arcCount; i++) {
@@ -685,7 +726,6 @@ export class MainScene extends Phaser.Scene {
       });
     }
 
-    // 3. Peppermint Boost Ring every 2nd chunk
     let ringY = -9999;
     const ringX = chunkX + 430;
     if (this.chunkIndex % 2 === 1) {
@@ -697,7 +737,6 @@ export class MainScene extends Phaser.Scene {
       this.rings.push({ sprite: ring, triggered: false });
     }
 
-    // 4. Storm Cloud Hazard after first ~100m
     if (chunkX > this.anchorX + 1600 && this.chunkIndex % 2 === 0) {
       const cx = chunkX + 410;
       let cy = this.groundY - Phaser.Math.Between(190, 460);
@@ -773,10 +812,9 @@ export class MainScene extends Phaser.Scene {
 
   private updateWorldObjects(dt: number, body: Phaser.Physics.Arcade.Body) {
     const t = this.time.now * 0.004;
-    const sx = this.santa.x;
-    const sy = this.santa.y;
+    const sx = this.mountSprite.x;
+    const sy = this.mountSprite.y;
 
-    // Gifts
     for (const g of this.gifts) {
       if (g.collected) continue;
       g.sprite.y = g.baseY + Math.sin(t + g.phaseOffset) * 10;
@@ -786,22 +824,23 @@ export class MainScene extends Phaser.Scene {
         g.collected = true;
         g.sprite.destroy();
         this.giftsCollected += 1;
-        this.bonusScore += 100;
-        this.boostFuel = Math.min(MAX_BOOST, this.boostFuel + 14);
+        const pts = Math.round(100 * this.activeChar.giftScoreMult * this.activeMount.scoreMult);
+        this.bonusScore += pts;
+        this.boostFuel = Math.min(this.maxBoost, this.boostFuel + 14);
         gameAudio.playSfx(this, 'sfx_collect', 0.65);
         PixelVfx.play(this, 'collect-burst', gx, gy, { scale: 2, depth: 55 });
-        this.spawnFloatingText(gx, gy - 20, formatText(Text.feedback.giftPickup, { pts: 100 }), '#fde047');
+        this.spawnFloatingText(gx, gy - 20, formatText(Text.feedback.giftPickup, { pts }), '#fde047');
       }
     }
 
-    // Peppermint Boost Rings
     for (const r of this.rings) {
       r.sprite.angle += 45 * dt;
       if (!r.triggered && Phaser.Math.Distance.Between(sx, sy, r.sprite.x, r.sprite.y) < 68) {
         r.triggered = true;
-        this.bonusScore += 300;
-        this.boostFuel = Math.min(MAX_BOOST, this.boostFuel + 42);
-        body.setVelocity(Math.min(1650, Math.max(body.velocity.x + 320, 960)), Math.min(body.velocity.y, -360));
+        const pts = Math.round(300 * this.activeMount.scoreMult);
+        this.bonusScore += pts;
+        this.boostFuel = Math.min(this.maxBoost, this.boostFuel + 42);
+        body.setVelocity(Math.min(1750, Math.max(body.velocity.x + 320, 960)), Math.min(body.velocity.y, -360));
         gameAudio.playSfx(this, 'sfx_boost', 0.78);
         PixelVfx.play(this, 'snowflake-burst', r.sprite.x, r.sprite.y, { scale: 2, depth: 60 });
         this.cameras.main.shake(110, 0.006);
@@ -813,30 +852,29 @@ export class MainScene extends Phaser.Scene {
           duration: 320,
           ease: 'Quad.easeOut',
         });
-        this.spawnFloatingText(r.sprite.x, r.sprite.y - 30, formatText(Text.feedback.boostRing, { pts: 300 }), '#fb7185');
+        this.spawnFloatingText(r.sprite.x, r.sprite.y - 30, formatText(Text.feedback.boostRing, { pts }), '#fb7185');
       }
     }
 
-    // Chimney Deliveries + Updrafts
     for (const c of this.cottages) {
       if (c.delivered) continue;
       if (Math.abs(sx - c.chimneyX) < 68 && sy < this.groundY - 40 && sy > c.chimneyY - 330) {
         c.delivered = true;
         this.drawUpdraftColumn(c.updraftGfx, c.chimneyX, c.chimneyY, true);
         this.deliveriesCount += 1;
-        this.bonusScore += 250;
-        this.boostFuel = Math.min(MAX_BOOST, this.boostFuel + 30);
+        const pts = Math.round(250 * this.activeChar.deliveryBonusMult * this.activeMount.scoreMult);
+        this.bonusScore += pts;
+        this.boostFuel = Math.min(this.maxBoost, this.boostFuel + 30);
 
         body.setVelocity(
-          Math.min(1650, body.velocity.x + 145),
+          Math.min(1750, body.velocity.x + 145),
           Math.min(body.velocity.y - 230, -340),
         );
 
         gameAudio.playSfx(this, 'sfx_deliver', 0.75);
         PixelVfx.play(this, 'collect-burst', sx, sy, { scale: 2, depth: 55 });
-        this.spawnFloatingText(sx, sy - 30, formatText(Text.feedback.chimneyDelivery, { pts: 250 }), '#86efac');
+        this.spawnFloatingText(sx, sy - 30, formatText(Text.feedback.chimneyDelivery, { pts }), '#86efac');
 
-        // Dropping gift animation into chimney
         const dropGift = this.add.image(sx, sy + 10, 'gift_box').setDepth(24);
         dropGift.setDisplaySize(32, 32);
         this.tweens.add({
@@ -854,23 +892,27 @@ export class MainScene extends Phaser.Scene {
       }
     }
 
-    // Storm Clouds
     for (const cl of this.clouds) {
       if (cl.hitCooldown > 0) cl.hitCooldown -= dt;
       cl.sprite.y = cl.baseY + Math.sin(t * 0.8 + cl.phaseOffset) * 14;
       if (this.invulnTimer <= 0 && cl.hitCooldown <= 0 && Phaser.Math.Distance.Between(sx, sy, cl.sprite.x, cl.sprite.y) < 56) {
         cl.hitCooldown = 1.0;
         this.invulnTimer = 0.75;
-        body.setVelocity(Math.max(120, body.velocity.x * 0.68), Math.max(body.velocity.y, 150));
+        body.setVelocity(
+          Math.max(120, body.velocity.x * this.activeChar.stormSlowFactor),
+          Math.max(body.velocity.y, 150),
+        );
 
         gameAudio.playSfx(this, 'sfx_hit', 0.75);
         PixelVfx.play(this, 'hit-spark', sx, sy, { scale: 2, depth: 60 });
         PixelVfx.play(this, 'snowflake-burst', cl.sprite.x, cl.sprite.y, { scale: 2, depth: 58 });
         this.cameras.main.shake(180, 0.012);
 
-        this.santa.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
+        this.mountSprite.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
+        this.riderSprite.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
         this.time.delayedCall(140, () => {
-          if (this.santa && this.santa.active) this.santa.clearTint();
+          if (this.mountSprite && this.mountSprite.active) this.mountSprite.clearTint();
+          if (this.riderSprite && this.riderSprite.active) this.riderSprite.clearTint();
         });
 
         this.spawnFloatingText(sx, sy - 34, Text.feedback.stormHit, '#93c5fd');
@@ -925,8 +967,8 @@ export class MainScene extends Phaser.Scene {
     const leftForkY = this.anchorY - 6;
     const rightForkX = this.anchorX + 24;
     const rightForkY = this.anchorY - 4;
-    const pouchX = this.santa.x - 16;
-    const pouchY = this.santa.y + 8;
+    const pouchX = this.mountSprite.x - 16;
+    const pouchY = this.mountSprite.y + 8;
 
     this.backBandGfx.lineStyle(7, 0x991b1b, 1);
     this.backBandGfx.strokeLineShape(new Phaser.Geom.Line(rightForkX, rightForkY, pouchX, pouchY));
@@ -934,16 +976,17 @@ export class MainScene extends Phaser.Scene {
     this.frontBandGfx.lineStyle(7, 0xef4444, 1);
     this.frontBandGfx.strokeLineShape(new Phaser.Geom.Line(leftForkX, leftForkY, pouchX, pouchY));
 
-    const pullDist = Math.hypot(this.santa.x - this.anchorX, this.santa.y - this.anchorY);
+    const pullDist = Math.hypot(this.mountSprite.x - this.anchorX, this.mountSprite.y - this.anchorY);
     if (pullDist < MIN_PULL_DIST) return;
 
-    const vx = (this.anchorX - this.santa.x) * LAUNCH_POWER;
-    const vy = (this.anchorY - this.santa.y) * LAUNCH_POWER;
+    const mult = this.getLaunchMultiplier();
+    const vx = (this.anchorX - this.mountSprite.x) * mult;
+    const vy = (this.anchorY - this.mountSprite.y) * mult;
 
     for (let i = 1; i <= 14; i++) {
       const t = i * 0.075;
-      const px = this.santa.x + vx * t;
-      const py = this.santa.y + vy * t + 0.5 * WORLD_GRAVITY_Y * t * t;
+      const px = this.mountSprite.x + vx * t;
+      const py = this.mountSprite.y + vy * t + 0.5 * WORLD_GRAVITY_Y * t * t;
       if (py > this.groundY) break;
       const alpha = Math.max(0.15, 1 - i / 16);
       const radius = Math.max(3, 7 - i * 0.25);
@@ -967,13 +1010,13 @@ export class MainScene extends Phaser.Scene {
   }
 
   private emitHud() {
-    const body = this.santa.body as Phaser.Physics.Arcade.Body;
+    const body = this.mountSprite.body as Phaser.Physics.Arcade.Body;
     const speedPx = Math.hypot(body.velocity.x, body.velocity.y);
     const speedKmh = Math.round((speedPx / PIXELS_PER_METER) * 3.6);
-    const altM = Math.max(0, Math.round((this.groundY - 30 - this.santa.y) / PIXELS_PER_METER));
+    const altM = Math.max(0, Math.round((this.groundY - 30 - this.mountSprite.y) / PIXELS_PER_METER));
 
-    const pullDx = this.anchorX - this.santa.x;
-    const pullDy = this.santa.y - this.anchorY;
+    const pullDx = this.anchorX - this.mountSprite.x;
+    const pullDy = this.mountSprite.y - this.anchorY;
     const pullDist = Math.hypot(pullDx, pullDy);
     const aimPowerPct = Math.min(100, Math.round((pullDist / MAX_PULL_DIST) * 100));
     const aimAngleDeg = Math.round(Phaser.Math.RadToDeg(Math.atan2(pullDy, Math.max(1, pullDx))));
@@ -985,7 +1028,7 @@ export class MainScene extends Phaser.Scene {
       gifts: this.giftsCollected,
       deliveries: this.deliveriesCount,
       boost: this.boostFuel,
-      maxBoost: MAX_BOOST,
+      maxBoost: this.maxBoost,
       speedKmh,
       altitudeM: altM,
       aimPowerPct,

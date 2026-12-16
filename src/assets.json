@@ -20,6 +20,45 @@
     },
     "hazard_cloud": {
       "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/item-1797435645877.png"
+    },
+    "char_santa": {
+      "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/character-1797437455668.png"
+    },
+    "char_grinch": {
+      "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/character-1797437469379.png"
+    },
+    "char_penguin": {
+      "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/character-1797437499420.png"
+    },
+    "char_reindeer": {
+      "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/character-1797437515663.png"
+    },
+    "char_rudolph": {
+      "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/character-1797437534895.png"
+    },
+    "char_gingerbread": {
+      "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/character-1797437549448.png"
+    },
+    "char_snowman": {
+      "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/character-1797437561988.png"
+    },
+    "char_scrooge": {
+      "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/character-1797437573212.png"
+    },
+    "mount_reindeer": {
+      "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/item-1797437595033.png"
+    },
+    "mount_gift": {
+      "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/item-1797437610184.png"
+    },
+    "mount_cookie": {
+      "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/item-1797437622605.png"
+    },
+    "mount_sledge": {
+      "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/item-1797437635182.png"
+    },
+    "mount_tree": {
+      "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/item-1797437651288.png"
     }
   },
   "audio": {
