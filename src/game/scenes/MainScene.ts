@@ -424,8 +424,8 @@ export class MainScene extends Phaser.Scene {
     // Smooth 3rd-person chase camera update
     this.chaseCamX = Phaser.Math.Linear(this.chaseCamX, this.playerX * 0.56, Math.min(1, 7.5 * dt));
     this.chaseCamAlt = Phaser.Math.Linear(this.chaseCamAlt, 132 + this.playerAlt * 0.78, Math.min(1, 8.5 * dt));
-    const speedRatio = Phaser.Math.Clamp((this.forwardSpeed - 450) / 1000, 0, 1);
-    this.chaseFocalMult = Phaser.Math.Linear(this.chaseFocalMult, 1.0 - speedRatio * 0.14, Math.min(1, 5 * dt));
+    const speedRatio = Phaser.Math.Clamp((this.forwardSpeed - 450) / 1600, 0, 1);
+    this.chaseFocalMult = Phaser.Math.Linear(this.chaseFocalMult, 1.0 - speedRatio * 0.18, Math.min(1, 5 * dt));
 
     // Distance & score
     this.distanceM = Math.floor(this.playerZ / PIXELS_PER_METER);
@@ -496,16 +496,22 @@ export class MainScene extends Phaser.Scene {
 
     const liftMult = this.activeChar.glideLiftMult * this.activeMount.glideLiftMult * this.upgradeGlideMult;
     const thrustMult = this.activeMount.boostThrustMult * this.upgradeGlideMult;
+    const progressMeters = this.playerZ / PIXELS_PER_METER;
+    const progressiveCruiseSpeed = 600 + Math.min(1450, progressMeters * 1.65);
 
-    // Forward speed decay in air
-    this.forwardSpeed = Math.max(0, this.forwardSpeed * Math.pow(0.994, dt * 60));
+    // Steady progressive speed ramp as distance increases, while high bursts gently settle toward cruise pace
+    if (this.forwardSpeed < progressiveCruiseSpeed) {
+      this.forwardSpeed = Math.min(progressiveCruiseSpeed, this.forwardSpeed + (160 + progressMeters * 0.25) * dt);
+    } else {
+      this.forwardSpeed = Math.max(progressiveCruiseSpeed, this.forwardSpeed * Math.pow(0.996, dt * 60));
+    }
 
     let activelyBoosting = false;
     this.verticalVel -= GRAVITY_ALT * dt;
 
     if (diveInput) {
       this.verticalVel -= 560 * dt;
-      this.forwardSpeed += 90 * dt;
+      this.forwardSpeed = Math.min(2350, this.forwardSpeed + 110 * dt);
       this.trailSpecks.push({
         x: this.playerX,
         alt: this.playerAlt + 10,
@@ -517,15 +523,15 @@ export class MainScene extends Phaser.Scene {
     } else if (glideInput) {
       // Glide slows fall & converts downward speed into forward push
       if (this.verticalVel < -40) {
-        this.forwardSpeed += Math.min(-this.verticalVel, 320) * 0.24 * liftMult * dt;
-        this.verticalVel = Phaser.Math.Linear(this.verticalVel, -52 / liftMult, Math.min(1, 6.5 * dt));
+        this.forwardSpeed = Math.min(2350, this.forwardSpeed + Math.min(-this.verticalVel, 320) * 0.24 * liftMult * dt);
+        this.verticalVel = Phaser.Math.Linear(this.verticalVel, -58 / liftMult, Math.min(1, 6.5 * dt));
       }
 
       if (this.boostFuel > 0) {
         activelyBoosting = true;
-        this.boostFuel = Math.max(0, this.boostFuel - 25 * dt);
-        this.forwardSpeed = Math.min(1480, this.forwardSpeed + 310 * thrustMult * dt);
-        this.verticalVel = Math.min(340, this.verticalVel + 640 * liftMult * dt);
+        this.boostFuel = Math.max(0, this.boostFuel - 28 * dt);
+        this.forwardSpeed = Math.min(2350, this.forwardSpeed + 300 * thrustMult * dt);
+        this.verticalVel = Math.min(320, this.verticalVel + 610 * liftMult * dt);
 
         if (this.boostSfxTimer <= 0) {
           gameAudio.playSfx(this, 'sfx_boost', 0.34, 1.08);
@@ -755,20 +761,24 @@ export class MainScene extends Phaser.Scene {
       });
     }
 
-    // 4. Storm Cloud obstacle in a different lane after first ~75m
+    // 4. Storm Cloud obstacle(s) in different lanes after first ~75m (2 clouds past 220m for extra challenge)
     if (chunkZ > 1350) {
       const lanes = [-1, 0, 1].filter((l) => l !== ringLane);
-      const cloudLane = lanes[Phaser.Math.Between(0, lanes.length - 1)];
-      const cloud = this.add.image(0, 0, 'hazard_cloud').setDepth(310);
-      cloud.setDisplaySize(124, 96);
-      this.clouds.push({
-        sprite: cloud,
-        x: cloudLane * LANE_WIDTH,
-        alt: Phaser.Math.Between(45, 200),
-        z: chunkZ + 340,
-        phaseOffset: chunkZ * 0.02,
-        hitCooldown: 0,
-      });
+      Phaser.Utils.Array.Shuffle(lanes);
+      const cloudCount = chunkZ > 3960 && lanes.length >= 2 ? 2 : 1;
+      for (let i = 0; i < cloudCount; i++) {
+        const cloudLane = lanes[i];
+        const cloud = this.add.image(0, 0, 'hazard_cloud').setDepth(310);
+        cloud.setDisplaySize(124, 96);
+        this.clouds.push({
+          sprite: cloud,
+          x: cloudLane * LANE_WIDTH,
+          alt: Phaser.Math.Between(45, 200),
+          z: chunkZ + 340 + i * 70,
+          phaseOffset: chunkZ * 0.02 + i,
+          hitCooldown: 0,
+        });
+      }
     }
 
     // 5. Roadside winter village houses on left & right borders for speed sensation
@@ -816,7 +826,7 @@ export class MainScene extends Phaser.Scene {
         this.giftsCollected += 1;
         const pts = Math.round(150 * this.activeChar.giftScoreMult * this.activeMount.scoreMult);
         this.bonusScore += pts;
-        this.boostFuel = Math.min(this.maxBoost, this.boostFuel + 20);
+        this.boostFuel = Math.min(this.maxBoost, this.boostFuel + 6);
         gameAudio.playSfx(this, 'sfx_collect', 0.65);
         PixelVfx.play(this, 'collect-burst', sx, sy, { scale: 2, depth: 890 });
         this.spawnFloatingText(sx, sy - 24, formatText(Text.feedback.giftPickup, { pts }), '#fde047');
@@ -829,9 +839,9 @@ export class MainScene extends Phaser.Scene {
         r.triggered = true;
         const pts = Math.round(300 * this.activeMount.scoreMult);
         this.bonusScore += pts;
-        this.boostFuel = Math.min(this.maxBoost, this.boostFuel + 42);
-        this.forwardSpeed = Math.min(1550, Math.max(this.forwardSpeed + 310, 920));
-        this.verticalVel = Math.max(this.verticalVel, 220);
+        this.boostFuel = Math.min(this.maxBoost, this.boostFuel + 18);
+        this.forwardSpeed = Math.min(2350, Math.max(this.forwardSpeed + 280, 920));
+        this.verticalVel = Math.max(this.verticalVel, 200);
 
         gameAudio.playSfx(this, 'sfx_boost', 0.78);
         PixelVfx.play(this, 'snowflake-burst', r.sprite.x, r.sprite.y, { scale: 2, depth: 890 });
@@ -853,9 +863,9 @@ export class MainScene extends Phaser.Scene {
         this.deliveriesCount += 1;
         const pts = Math.round(250 * this.activeChar.deliveryBonusMult * this.activeMount.scoreMult);
         this.bonusScore += pts;
-        this.boostFuel = Math.min(this.maxBoost, this.boostFuel + 30);
-        this.forwardSpeed = Math.min(1550, this.forwardSpeed + 145);
-        this.verticalVel = Math.max(this.verticalVel + 200, 260);
+        this.boostFuel = Math.min(this.maxBoost, this.boostFuel + 8);
+        this.forwardSpeed = Math.min(2350, this.forwardSpeed + 85);
+        this.verticalVel = Math.max(this.verticalVel + 145, 210);
 
         gameAudio.playSfx(this, 'sfx_deliver', 0.75);
         PixelVfx.play(this, 'collect-burst', this.mountSprite.x, this.mountSprite.y, { scale: 2, depth: 890 });
