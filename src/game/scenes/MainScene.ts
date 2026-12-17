@@ -1,6 +1,14 @@
 import Phaser from 'phaser';
 import Text from '../../locales/en.json';
 import {
+  ROUTES,
+  getGearById,
+  getRouteById,
+  type GearDef,
+  type RouteDef,
+  type RouteId,
+} from '../data/catalog';
+import {
   getCharacterById,
   getMountById,
   type CharacterDef,
@@ -11,7 +19,8 @@ import {
 import { preloadGameAssets } from '../utils/assetLoader';
 import { gameAudio } from '../utils/audio';
 import { formatText } from '../utils/i18n';
-import { loadRecords, saveRecords } from '../utils/storage';
+import { loadRecords, saveRecords, type GameSettings } from '../utils/storage';
+import { FONT_FAMILY } from '../utils/ui';
 import { PixelVfx } from '../vfx/PixelVfx';
 import type { HudState } from './HudScene';
 
@@ -41,6 +50,7 @@ interface WorldCloud {
   z: number;
   phaseOffset: number;
   hitCooldown: number;
+  isBossWave?: boolean;
 }
 
 interface WorldCottage {
@@ -81,7 +91,7 @@ const MAX_PULL_PX = 165;
 const MIN_PULL_PX = 24;
 const PLAYER_Z_OFFSET = 220;
 const MAX_DRAW_Z = 2400;
-const MAX_STORM_HITS = 3;
+const BASE_MAX_STORM_HITS = 3;
 
 export class MainScene extends Phaser.Scene {
   private skyBg!: Phaser.GameObjects.Image;
@@ -91,6 +101,7 @@ export class MainScene extends Phaser.Scene {
   private cradleGfx!: Phaser.GameObjects.Graphics;
   private trajectoryGfx!: Phaser.GameObjects.Graphics;
   private trailGfx!: Phaser.GameObjects.Graphics;
+  private snowOverlay: Phaser.GameObjects.Sprite | null = null;
 
   private slingshotImg!: Phaser.GameObjects.Image;
   private mountSprite!: Phaser.GameObjects.Image;
@@ -99,16 +110,20 @@ export class MainScene extends Phaser.Scene {
 
   private activeChar!: CharacterDef;
   private activeMount!: MountDef;
+  private activeRoute!: RouteDef;
+  private activeGear!: GearDef;
+  private settings!: GameSettings;
+
   private maxBoost = BASE_MAX_BOOST;
+  private maxStormHits = BASE_MAX_STORM_HITS;
   private upgradeLaunchMult = 1;
   private upgradeGlideMult = 1;
   private upgradeCoinMult = 1;
 
   private phase: PlayPhase = 'AIM';
 
-  // 3D world state of the player & chase camera
   private playerX = 0;
-  private targetLane = 0; // -1, 0, 1
+  private targetLane = 0;
   private playerAlt = 14;
   private playerZ = 0;
   private forwardSpeed = 0;
@@ -117,19 +132,19 @@ export class MainScene extends Phaser.Scene {
   private chaseCamAlt = 132;
   private chaseFocalMult = 1.0;
 
-  // Aiming state
   private isDragging = false;
   private dragStartX = 0;
   private dragStartY = 0;
   private pointerGlideHeld = false;
-  private aimPullRatio = 0.55; // 0..1
-  private aimSteerOffset = 0; // -1..1
+  private aimPullRatio = 0.55;
+  private aimSteerOffset = 0;
 
   private boostFuel = BASE_MAX_BOOST;
   private score = 0;
   private bonusScore = 0;
   private giftsCollected = 0;
   private deliveriesCount = 0;
+  private ringsHitCount = 0;
   private distanceM = 0;
   private bestDistance = 0;
   private passedRecord = false;
@@ -137,10 +152,15 @@ export class MainScene extends Phaser.Scene {
   private invulnTimer = 0;
   private boostSfxTimer = 0;
   private skidPuffTimer = 0;
-  private shakeTimer = 0;
-  private shakeIntensity = 0;
 
-  private spawnCursorZ = 420;
+  private bossActive = false;
+  private bossTriggered = false;
+  private bossWavesSpawned = 0;
+  private bossClearedWaves = 0;
+  private bossEndZ = 0;
+  private routeConquered = false;
+
+  private spawnCursorZ = 680;
   private nextMarkerM = 100;
   private chunkIndex = 0;
 
@@ -159,22 +179,35 @@ export class MainScene extends Phaser.Scene {
   private keyS!: Phaser.Input.Keyboard.Key;
   private keySpace!: Phaser.Input.Keyboard.Key;
   private keyR!: Phaser.Input.Keyboard.Key;
+  private keyEsc!: Phaser.Input.Keyboard.Key;
+  private keyP!: Phaser.Input.Keyboard.Key;
 
   private retryHandler?: () => void;
+  private reloadSettingsHandler?: () => void;
   private resizeHandler?: () => void;
 
   constructor() {
     super({ key: 'MainScene' });
   }
 
-  init(data?: { characterId?: CharacterId; mountId?: MountId }) {
+  init(data?: { characterId?: CharacterId; mountId?: MountId; routeId?: RouteId }) {
     const records = loadRecords();
     this.activeChar = getCharacterById(data?.characterId ?? records.characterId);
     this.activeMount = getMountById(data?.mountId ?? records.mountId);
-    this.upgradeLaunchMult = 1 + (records.slingshotLevel - 1) * 0.08;
+    this.activeRoute = getRouteById(data?.routeId ?? records.routeId);
+    this.activeGear = getGearById(records.equippedGearId);
+    this.settings = records.settings;
+
+    this.upgradeLaunchMult =
+      (1 + (records.slingshotLevel - 1) * 0.08) * (this.activeGear.id === 'rocket' ? 1.18 : 1);
     this.upgradeGlideMult = 1 + (records.glideLevel - 1) * 0.09;
-    this.upgradeCoinMult = 1 + (records.incomeLevel - 1) * 0.25;
-    this.maxBoost = BASE_MAX_BOOST + this.activeChar.boostBonus + (records.glideLevel - 1) * 15;
+    this.upgradeCoinMult = (1 + (records.incomeLevel - 1) * 0.25) * this.activeRoute.coinMult;
+    this.maxBoost =
+      BASE_MAX_BOOST +
+      this.activeChar.boostBonus +
+      (records.glideLevel - 1) * 15 +
+      (this.activeGear.id === 'rocket' ? 15 : 0);
+    this.maxStormHits = BASE_MAX_STORM_HITS + (this.activeGear.id === 'shield' ? 1 : 0);
   }
 
   preload() {
@@ -188,10 +221,11 @@ export class MainScene extends Phaser.Scene {
 
     const cam = this.cameras.main;
     this.skyBg = this.add.image(cam.width * 0.5, 0, 'bg_winter_sky').setOrigin(0.5, 0).setDepth(0);
+    this.skyBg.setTint(this.activeRoute.skyTint);
     this.sizeSkyBg();
 
     cam.filters.external.addVignette(0.5, 0.5, 0.94, 0.3);
-    PixelVfx.play(this, 'snow', 0, 0, { depth: 1200 });
+    this.applySettingsLive();
 
     this.trackGfx = this.add.graphics().setDepth(5);
     this.shadowGfx = this.add.graphics().setDepth(12);
@@ -200,15 +234,17 @@ export class MainScene extends Phaser.Scene {
     this.bandGfx = this.add.graphics().setDepth(836);
     this.cradleGfx = this.add.graphics().setDepth(844);
 
-    // Rear-view slingshot at launch pad
     this.slingshotImg = this.add.image(cam.width * 0.5, cam.height * 0.72, 'rear_slingshot').setDepth(760);
     this.slingshotImg.setDisplaySize(220, 220);
 
-    // Selected Mount + Character (rear view facing into screen)
     this.mountSprite = this.add.image(cam.width * 0.5, cam.height * 0.74, this.activeMount.rearTextureKey).setDepth(840);
     this.mountSprite.setDisplaySize(this.activeMount.rearWidth, this.activeMount.rearHeight);
-    this.mountSprite.enableFilters();
-    this.mountGlow = this.mountSprite.filters.internal.addGlow(this.activeMount.glowColor, 2, 0, 1);
+    if (this.settings.graphicsQuality !== 'low') {
+      this.mountSprite.enableFilters();
+      this.mountGlow = this.mountSprite.filters.internal.addGlow(this.activeMount.glowColor, 2, 0, 1);
+    } else {
+      this.mountGlow = null;
+    }
 
     this.riderSprite = this.add.image(cam.width * 0.5, cam.height * 0.74, this.activeChar.rearTextureKey).setDepth(850);
     this.riderSprite.setDisplaySize(this.activeMount.rearRiderScale, this.activeMount.rearRiderScale);
@@ -224,6 +260,8 @@ export class MainScene extends Phaser.Scene {
       this.keyS = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.S);
       this.keySpace = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
       this.keyR = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.R);
+      this.keyEsc = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ESC);
+      this.keyP = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.P);
     }
 
     this.bindInputs();
@@ -234,7 +272,9 @@ export class MainScene extends Phaser.Scene {
     this.scene.launch('HudScene');
 
     this.retryHandler = () => this.restartRun();
+    this.reloadSettingsHandler = () => this.applySettingsLive();
     this.events.on('hud:retry', this.retryHandler);
+    this.events.on('hud:reloadSettings', this.reloadSettingsHandler);
 
     this.resizeHandler = () => {
       if (!this.scene.isActive()) return;
@@ -244,6 +284,7 @@ export class MainScene extends Phaser.Scene {
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       if (this.retryHandler) this.events.off('hud:retry', this.retryHandler);
+      if (this.reloadSettingsHandler) this.events.off('hud:reloadSettings', this.reloadSettingsHandler);
       if (this.resizeHandler) this.scale.off(Phaser.Scale.Events.RESIZE, this.resizeHandler);
       this.input.off('pointerdown');
       this.input.off('pointermove');
@@ -258,6 +299,18 @@ export class MainScene extends Phaser.Scene {
 
     this.renderPerspectiveScene();
     this.emitHud();
+  }
+
+  private applySettingsLive() {
+    this.settings = loadRecords().settings;
+    if (this.settings.graphicsQuality === 'low') {
+      if (this.snowOverlay) {
+        this.snowOverlay.destroy();
+        this.snowOverlay = null;
+      }
+    } else if (!this.snowOverlay || !this.snowOverlay.active) {
+      this.snowOverlay = PixelVfx.play(this, 'snow', 0, 0, { depth: 1200 });
+    }
   }
 
   private sizeSkyBg() {
@@ -291,13 +344,19 @@ export class MainScene extends Phaser.Scene {
     this.bonusScore = 0;
     this.giftsCollected = 0;
     this.deliveriesCount = 0;
+    this.ringsHitCount = 0;
     this.distanceM = 0;
     this.passedRecord = false;
     this.stormHits = 0;
     this.invulnTimer = 0;
     this.boostSfxTimer = 0;
     this.skidPuffTimer = 0;
-    this.shakeTimer = 0;
+    this.bossActive = false;
+    this.bossTriggered = false;
+    this.bossWavesSpawned = 0;
+    this.bossClearedWaves = 0;
+    this.bossEndZ = 0;
+    this.routeConquered = false;
     this.nextMarkerM = 100;
     this.chunkIndex = 0;
     this.gifts = [];
@@ -314,12 +373,13 @@ export class MainScene extends Phaser.Scene {
     this.scene.restart({
       characterId: this.activeChar.id,
       mountId: this.activeMount.id,
+      routeId: this.activeRoute.id,
     });
   }
 
   private isTopRightHudClick(pointer: Phaser.Input.Pointer): boolean {
     const w = this.cameras.main.width;
-    return pointer.y < 64 && pointer.x > w - 180;
+    return pointer.y < 68 && pointer.x > w - 165;
   }
 
   private bindInputs() {
@@ -349,8 +409,10 @@ export class MainScene extends Phaser.Scene {
         this.aimSteerOffset = Phaser.Math.Clamp(-pullDx / 160, -1, 1);
       } else if (this.phase === 'FLIGHT' && this.pointerGlideHeld) {
         const dx = pointer.x - this.dragStartX;
-        if (Math.abs(dx) > 40) {
-          this.shiftLane(dx > 0 ? 1 : -1);
+        const threshold = Math.max(22, 42 / this.settings.sensitivity);
+        if (Math.abs(dx) > threshold) {
+          const dir = dx > 0 ? 1 : -1;
+          this.shiftLane((this.settings.invertSwipe ? -dir : dir) as -1 | 1);
           this.dragStartX = pointer.x;
         }
       }
@@ -379,7 +441,7 @@ export class MainScene extends Phaser.Scene {
     const power = Phaser.Math.Clamp(this.aimPullRatio, 0.25, 1);
     const launchMult = this.activeChar.launchMult * this.activeMount.launchMult * this.upgradeLaunchMult;
 
-    this.forwardSpeed = (580 + power * 520) * launchMult;
+    this.forwardSpeed = (580 + power * 520) * launchMult * this.activeRoute.speedMult;
     this.verticalVel = (260 + power * 240) * launchMult;
     this.playerX = this.aimSteerOffset * 120;
     this.targetLane = this.aimSteerOffset < -0.35 ? -1 : this.aimSteerOffset > 0.35 ? 1 : 0;
@@ -395,8 +457,7 @@ export class MainScene extends Phaser.Scene {
   }
 
   private triggerShake(durationMs: number, intensity: number) {
-    this.shakeTimer = durationMs / 1000;
-    this.shakeIntensity = intensity;
+    if (!this.settings.dynamicCam) return;
     this.cameras.main.shake(durationMs, intensity);
   }
 
@@ -405,6 +466,13 @@ export class MainScene extends Phaser.Scene {
 
     if (this.keyR && Phaser.Input.Keyboard.JustDown(this.keyR)) {
       this.restartRun();
+      return;
+    }
+    if (
+      (this.keyEsc && Phaser.Input.Keyboard.JustDown(this.keyEsc)) ||
+      (this.keyP && Phaser.Input.Keyboard.JustDown(this.keyP))
+    ) {
+      this.events.emit('hud:requestPause');
       return;
     }
 
@@ -419,6 +487,7 @@ export class MainScene extends Phaser.Scene {
       this.handleFlightSteerInput();
       this.updateFlightPhysics(dt);
       this.ensureWorldAhead();
+      this.checkBossProgression();
       this.checkWorldCollisions(dt);
     } else if (this.phase === 'SKID') {
       this.updateSkidPhysics(dt);
@@ -427,10 +496,13 @@ export class MainScene extends Phaser.Scene {
     // Smooth 3rd-person chase camera update
     this.chaseCamX = Phaser.Math.Linear(this.chaseCamX, this.playerX * 0.56, Math.min(1, 7.5 * dt));
     this.chaseCamAlt = Phaser.Math.Linear(this.chaseCamAlt, 132 + this.playerAlt * 0.78, Math.min(1, 8.5 * dt));
-    const speedRatio = Phaser.Math.Clamp((this.forwardSpeed - 450) / 1600, 0, 1);
-    this.chaseFocalMult = Phaser.Math.Linear(this.chaseFocalMult, 1.0 - speedRatio * 0.18, Math.min(1, 5 * dt));
+    if (this.settings.dynamicCam) {
+      const speedRatio = Phaser.Math.Clamp((this.forwardSpeed - 450) / 1600, 0, 1);
+      this.chaseFocalMult = Phaser.Math.Linear(this.chaseFocalMult, 1.0 - speedRatio * 0.18, Math.min(1, 5 * dt));
+    } else {
+      this.chaseFocalMult = 1.0;
+    }
 
-    // Distance & score
     this.distanceM = Math.floor(this.playerZ / PIXELS_PER_METER);
     this.score = this.distanceM * 10 + this.bonusScore;
 
@@ -444,6 +516,54 @@ export class MainScene extends Phaser.Scene {
     this.updateTrailSpecks(dt);
     this.renderPerspectiveScene();
     this.emitHud();
+  }
+
+  private checkBossProgression() {
+    if (!this.bossTriggered && this.distanceM >= this.activeRoute.goalDistance - 25) {
+      this.bossTriggered = true;
+      this.bossActive = true;
+      this.bossWavesSpawned = 3;
+      this.bossClearedWaves = 0;
+      this.events.emit('hud:banner', Text.feedback.bossIncoming, '#f87171');
+      gameAudio.playSfx(this, 'sfx_hit', 0.55, 0.85);
+
+      const bossStartZ = this.playerZ + 620;
+      for (let wIdx = 0; wIdx < 3; wIdx++) {
+        const waveZ = bossStartZ + wIdx * 420;
+        const safeLane = Phaser.Math.Between(-1, 1);
+        [-1, 0, 1].forEach((lane) => {
+          if (lane === safeLane) return;
+          const cloud = this.add.image(0, 0, 'hazard_cloud').setDepth(320);
+          cloud.setDisplaySize(134, 102);
+          this.clouds.push({
+            sprite: cloud,
+            x: lane * LANE_WIDTH,
+            alt: 75 + (wIdx % 2) * 75,
+            z: waveZ,
+            phaseOffset: wIdx * 0.8,
+            hitCooldown: 0,
+            isBossWave: true,
+          });
+        });
+        this.bossEndZ = waveZ + 120;
+      }
+    }
+
+    if (this.bossActive) {
+      const remainingBossClouds = this.clouds.filter((c) => c.isBossWave && c.z > this.playerZ).length;
+      const wavesRemaining = Math.ceil(remainingBossClouds / 2);
+      this.bossClearedWaves = Math.max(0, 3 - wavesRemaining);
+
+      if (this.playerZ > this.bossEndZ && !this.routeConquered) {
+        this.bossActive = false;
+        this.bossClearedWaves = 3;
+        this.routeConquered = true;
+        this.bonusScore += 500;
+        gameAudio.playSfx(this, 'sfx_deliver', 0.85);
+        PixelVfx.play(this, 'collect-burst', this.mountSprite.x, this.mountSprite.y, { scale: 2, depth: 890 });
+        this.events.emit('hud:banner', formatText(Text.feedback.bossCleared, { pts: 500 }), '#86efac');
+      }
+    }
   }
 
   private handleAimKeyboard(dt: number) {
@@ -479,12 +599,10 @@ export class MainScene extends Phaser.Scene {
   private updateFlightPhysics(dt: number) {
     if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dt);
     if (this.boostSfxTimer > 0) this.boostSfxTimer = Math.max(0, this.boostSfxTimer - dt);
-    if (this.shakeTimer > 0) this.shakeTimer = Math.max(0, this.shakeTimer - dt);
 
-    // Smooth lane X interpolation (Subway Surfers feel!)
     const desiredX = this.targetLane * LANE_WIDTH;
     const prevX = this.playerX;
-    this.playerX = Phaser.Math.Linear(this.playerX, desiredX, Math.min(1, 11 * dt));
+    this.playerX = Phaser.Math.Linear(this.playerX, desiredX, Math.min(1, 11 * this.settings.sensitivity * dt));
     const lateralSpeed = (this.playerX - prevX) / Math.max(0.001, dt);
 
     const glideInput =
@@ -500,9 +618,8 @@ export class MainScene extends Phaser.Scene {
     const liftMult = this.activeChar.glideLiftMult * this.activeMount.glideLiftMult * this.upgradeGlideMult;
     const thrustMult = this.activeMount.boostThrustMult * this.upgradeGlideMult;
     const progressMeters = this.playerZ / PIXELS_PER_METER;
-    const progressiveCruiseSpeed = 600 + Math.min(1450, progressMeters * 1.65);
+    const progressiveCruiseSpeed = (600 + Math.min(1450, progressMeters * 1.65)) * this.activeRoute.speedMult;
 
-    // Steady progressive speed ramp as distance increases, while high bursts gently settle toward cruise pace
     if (this.forwardSpeed < progressiveCruiseSpeed) {
       this.forwardSpeed = Math.min(progressiveCruiseSpeed, this.forwardSpeed + (160 + progressMeters * 0.25) * dt);
     } else {
@@ -514,26 +631,27 @@ export class MainScene extends Phaser.Scene {
 
     if (diveInput) {
       this.verticalVel -= 560 * dt;
-      this.forwardSpeed = Math.min(2350, this.forwardSpeed + 110 * dt);
-      this.trailSpecks.push({
-        x: this.playerX,
-        alt: this.playerAlt + 10,
-        z: this.playerZ - 16,
-        life: 0.25,
-        color: 0xbae6fd,
-        size: 5,
-      });
+      this.forwardSpeed = Math.min(2450, this.forwardSpeed + 110 * dt);
+      if (this.settings.graphicsQuality !== 'low') {
+        this.trailSpecks.push({
+          x: this.playerX,
+          alt: this.playerAlt + 10,
+          z: this.playerZ - 16,
+          life: 0.25,
+          color: 0xbae6fd,
+          size: 5,
+        });
+      }
     } else if (glideInput) {
-      // Glide slows fall & converts downward speed into forward push
       if (this.verticalVel < -40) {
-        this.forwardSpeed = Math.min(2350, this.forwardSpeed + Math.min(-this.verticalVel, 320) * 0.24 * liftMult * dt);
+        this.forwardSpeed = Math.min(2450, this.forwardSpeed + Math.min(-this.verticalVel, 320) * 0.24 * liftMult * dt);
         this.verticalVel = Phaser.Math.Linear(this.verticalVel, -58 / liftMult, Math.min(1, 6.5 * dt));
       }
 
       if (this.boostFuel > 0) {
         activelyBoosting = true;
         this.boostFuel = Math.max(0, this.boostFuel - 28 * dt);
-        this.forwardSpeed = Math.min(2350, this.forwardSpeed + 300 * thrustMult * dt);
+        this.forwardSpeed = Math.min(2450, this.forwardSpeed + 300 * thrustMult * dt);
         this.verticalVel = Math.min(320, this.verticalVel + 610 * liftMult * dt);
 
         if (this.boostSfxTimer <= 0) {
@@ -541,14 +659,16 @@ export class MainScene extends Phaser.Scene {
           this.boostSfxTimer = 0.48;
         }
 
-        this.trailSpecks.push({
-          x: this.playerX + Phaser.Math.Between(-18, 18),
-          alt: this.playerAlt + Phaser.Math.Between(-4, 14),
-          z: this.playerZ - 24,
-          life: 0.38,
-          color: Math.random() > 0.4 ? this.activeChar.trailColor : 0xf97316,
-          size: Phaser.Math.Between(6, 10),
-        });
+        if (this.settings.graphicsQuality !== 'low') {
+          this.trailSpecks.push({
+            x: this.playerX + Phaser.Math.Between(-18, 18),
+            alt: this.playerAlt + Phaser.Math.Between(-4, 14),
+            z: this.playerZ - 24,
+            life: 0.38,
+            color: Math.random() > 0.4 ? this.activeChar.trailColor : 0xf97316,
+            size: Phaser.Math.Between(6, 10),
+          });
+        }
       }
     }
 
@@ -560,7 +680,6 @@ export class MainScene extends Phaser.Scene {
       this.verticalVel = Math.min(this.verticalVel, 0);
     }
 
-    // Bank angle into lane turns
     const targetBank = Phaser.Math.Clamp(lateralSpeed * 0.028, -20, 20);
     this.mountSprite.angle = Phaser.Math.Linear(this.mountSprite.angle, targetBank, Math.min(1, 12 * dt));
 
@@ -568,11 +687,9 @@ export class MainScene extends Phaser.Scene {
       this.mountGlow.outerStrength = activelyBoosting ? 7 : glideInput ? 4 : 2;
     }
 
-    // Ground touchdown check
     if (this.playerAlt <= 0) {
       this.playerAlt = 0;
       if (this.verticalVel < -110 && this.forwardSpeed > 260) {
-        // Bounce off snow
         this.verticalVel = Math.min(200, -this.verticalVel * 0.42);
         this.forwardSpeed *= 0.82;
         PixelVfx.play(this, 'heavy-landing', this.mountSprite.x, this.mountSprite.y + 24, { scale: 1, depth: 870 });
@@ -593,7 +710,7 @@ export class MainScene extends Phaser.Scene {
     this.playerZ += this.forwardSpeed * dt;
 
     this.skidPuffTimer -= dt;
-    if (this.forwardSpeed > 60 && this.skidPuffTimer <= 0) {
+    if (this.forwardSpeed > 60 && this.skidPuffTimer <= 0 && this.settings.graphicsQuality !== 'low') {
       this.skidPuffTimer = 0.06;
       this.trailSpecks.push({
         x: this.playerX + Phaser.Math.Between(-24, 24),
@@ -607,8 +724,15 @@ export class MainScene extends Phaser.Scene {
 
     if (this.forwardSpeed <= 12) {
       this.forwardSpeed = 0;
-      this.finishRun();
+      this.finishRun(false);
     }
+  }
+
+  private computeCoinsEarned(): number {
+    return Math.max(
+      15,
+      Math.round((this.distanceM * 0.28 + this.giftsCollected * 10 + this.deliveriesCount * 18) * this.upgradeCoinMult),
+    );
   }
 
   private finishRun(crashedByStorm = false) {
@@ -617,22 +741,37 @@ export class MainScene extends Phaser.Scene {
 
     const prev = loadRecords();
     const isNewRecord = this.distanceM > prev.bestDistance;
-    const coinsEarned = Math.max(
-      15,
-      Math.round((this.distanceM * 0.28 + this.giftsCollected * 10 + this.deliveriesCount * 18) * this.upgradeCoinMult),
-    );
-    const gemsEarned = (isNewRecord ? 2 : 0) + (this.deliveriesCount >= 3 ? 1 : 0);
+    const coinsEarned = this.computeCoinsEarned() + (this.routeConquered ? 60 : 0);
+    const gemsEarned = (isNewRecord ? 2 : 0) + (this.routeConquered ? 3 : 0);
+    const nextBest = Math.max(prev.bestDistance, this.distanceM);
+
+    const unlockedRoutes = [...prev.unlockedRoutes];
+    for (const r of ROUTES) {
+      if (nextBest >= r.unlockDistance && !unlockedRoutes.includes(r.id)) {
+        unlockedRoutes.push(r.id);
+      }
+    }
 
     saveRecords({
       ...prev,
-      bestDistance: Math.max(prev.bestDistance, this.distanceM),
+      bestDistance: nextBest,
       bestScore: Math.max(prev.bestScore, this.score),
       characterId: this.activeChar.id,
       mountId: this.activeMount.id,
+      routeId: this.activeRoute.id,
+      unlockedRoutes,
       coins: prev.coins + coinsEarned,
       gems: prev.gems + gemsEarned,
       totalDistance: prev.totalDistance + this.distanceM,
       chestReady: true,
+      hasPlayedOnce: true,
+      missions: {
+        ...prev.missions,
+        deliveriesSingleRunBest: Math.max(prev.missions.deliveriesSingleRunBest, this.deliveriesCount),
+        totalGifts: prev.missions.totalGifts + this.giftsCollected,
+        bestDistance: nextBest,
+        totalRings: prev.missions.totalRings + this.ringsHitCount,
+      },
     });
 
     this.events.emit(
@@ -652,6 +791,8 @@ export class MainScene extends Phaser.Scene {
         deliveries: this.deliveriesCount,
         isNewRecord,
         crashedByStorm,
+        routeConquered: this.routeConquered,
+        routeName: this.activeRoute.name,
         characterId: this.activeChar.id,
         mountId: this.activeMount.id,
       });
@@ -673,7 +814,6 @@ export class MainScene extends Phaser.Scene {
       this.nextMarkerM += 100;
     }
 
-    // Cleanup passed objects behind camera
     const cullZ = camZ + 55;
     this.gifts = this.gifts.filter((g) => {
       if (g.z < cullZ || g.collected) {
@@ -720,7 +860,6 @@ export class MainScene extends Phaser.Scene {
   }
 
   private spawnChunk(chunkZ: number) {
-    // 1. Cozy Chimney Cottage in one of the 3 lanes (low-mid updraft zone)
     const houseLane = Phaser.Math.Between(-1, 1);
     const houseX = houseLane * LANE_WIDTH;
     const house = this.add.image(0, 0, 'chimney_house').setDepth(200);
@@ -732,13 +871,11 @@ export class MainScene extends Phaser.Scene {
       delivered: false,
     });
 
-    // 2. Spaced gift pickups (1-2 per chunk so lanes stay clear and readable)
     if (this.chunkIndex % 2 === 0) {
       const giftLane = Phaser.Math.Between(-1, 1);
       const giftX = giftLane * LANE_WIDTH;
       const giftAlt = Phaser.Math.Between(0, 1) === 0 ? 40 : Phaser.Math.Between(115, 210);
-      const giftCount = 2;
-      for (let i = 0; i < giftCount; i++) {
+      for (let i = 0; i < 2; i++) {
         const gift = this.add.image(0, 0, 'gift_box').setDepth(300);
         gift.setDisplaySize(36, 36);
         this.gifts.push({
@@ -752,14 +889,15 @@ export class MainScene extends Phaser.Scene {
       }
     }
 
-    // 3. Peppermint Boost Ring every 2nd chunk
     let ringLane = 99;
     if (this.chunkIndex % 2 === 1) {
       ringLane = Phaser.Math.Between(-1, 1);
       const ring = this.add.image(0, 0, 'boost_ring').setDepth(300);
       ring.setDisplaySize(120, 120);
-      ring.enableFilters();
-      ring.filters.internal.addGlow(0xfb7185, 3, 0, 1);
+      if (this.settings.graphicsQuality !== 'low') {
+        ring.enableFilters();
+        ring.filters.internal.addGlow(0xfb7185, 3, 0, 1);
+      }
       this.rings.push({
         sprite: ring,
         x: ringLane * LANE_WIDTH,
@@ -769,7 +907,6 @@ export class MainScene extends Phaser.Scene {
       });
     }
 
-    // 4. Storm Cloud obstacle(s) in different lanes after first ~75m (2 clouds past 220m for extra challenge)
     if (chunkZ > 1350) {
       const lanes = [-1, 0, 1].filter((l) => l !== ringLane);
       Phaser.Utils.Array.Shuffle(lanes);
@@ -789,12 +926,11 @@ export class MainScene extends Phaser.Scene {
       }
     }
 
-    // 5. Roadside winter village houses on left & right borders for speed sensation
     const leftProp = this.add.image(0, 0, 'chimney_house').setDepth(100);
     leftProp.setDisplaySize(160, 160);
     this.sideProps.push({ sprite: leftProp, x: -395, z: chunkZ + 180 });
 
-    const rightProp = this.add.image(0, 0, 'chimney_house').setDepth(100);
+    const rightProp = this.add.image(0, 0, this.chunkIndex % 2 === 0 ? 'ui_tree' : 'chimney_house').setDepth(100);
     rightProp.setDisplaySize(160, 160);
     this.sideProps.push({ sprite: rightProp, x: 395, z: chunkZ + 360 });
   }
@@ -806,11 +942,11 @@ export class MainScene extends Phaser.Scene {
         0,
         isBestFlag ? formatText(Text.hud.bestFlag, { m: meters }) : formatText(Text.hud.markerDistance, { m: meters }),
         {
-          fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
+          fontFamily: FONT_FAMILY,
           fontSize: isBestFlag ? '16px' : '14px',
           fontStyle: 'bold',
           color: isBestFlag ? '#fef08a' : '#e0f2fe',
-          backgroundColor: isBestFlag ? '#7f1d1dcc' : '#0f172ab3',
+          backgroundColor: isBestFlag ? '#7f1d1dcc' : '#0b1d3acc',
           padding: { x: 10, y: 4 },
         },
       )
@@ -823,10 +959,15 @@ export class MainScene extends Phaser.Scene {
     const pz = this.playerZ;
     const px = this.playerX;
     const pAlt = this.playerAlt;
+    const magnetMult = this.activeGear.id === 'magnet' ? 1.7 : 1.0;
 
     for (const g of this.gifts) {
       if (g.collected) continue;
-      if (Math.abs(g.z - pz) < 60 && Math.abs(g.x - px) < 78 && Math.abs(g.alt - pAlt) < 72) {
+      if (
+        Math.abs(g.z - pz) < 60 * magnetMult &&
+        Math.abs(g.x - px) < 78 * magnetMult &&
+        Math.abs(g.alt - pAlt) < 72 * magnetMult
+      ) {
         g.collected = true;
         const sx = g.sprite.x;
         const sy = g.sprite.y;
@@ -843,12 +984,18 @@ export class MainScene extends Phaser.Scene {
 
     for (const r of this.rings) {
       r.sprite.angle += 45 * dt;
-      if (!r.triggered && Math.abs(r.z - pz) < 65 && Math.abs(r.x - px) < 82 && Math.abs(r.alt - pAlt) < 86) {
+      if (
+        !r.triggered &&
+        Math.abs(r.z - pz) < 65 * magnetMult &&
+        Math.abs(r.x - px) < 82 * magnetMult &&
+        Math.abs(r.alt - pAlt) < 86 * magnetMult
+      ) {
         r.triggered = true;
+        this.ringsHitCount += 1;
         const pts = Math.round(300 * this.activeMount.scoreMult);
         this.bonusScore += pts;
         this.boostFuel = Math.min(this.maxBoost, this.boostFuel + 18);
-        this.forwardSpeed = Math.min(2350, Math.max(this.forwardSpeed + 280, 920));
+        this.forwardSpeed = Math.min(2450, Math.max(this.forwardSpeed + 280, 920));
         this.verticalVel = Math.max(this.verticalVel, 200);
 
         gameAudio.playSfx(this, 'sfx_boost', 0.78);
@@ -872,7 +1019,7 @@ export class MainScene extends Phaser.Scene {
         const pts = Math.round(250 * this.activeChar.deliveryBonusMult * this.activeMount.scoreMult);
         this.bonusScore += pts;
         this.boostFuel = Math.min(this.maxBoost, this.boostFuel + 8);
-        this.forwardSpeed = Math.min(2350, this.forwardSpeed + 85);
+        this.forwardSpeed = Math.min(2450, this.forwardSpeed + 85);
         this.verticalVel = Math.max(this.verticalVel + 145, 210);
 
         gameAudio.playSfx(this, 'sfx_deliver', 0.75);
@@ -898,7 +1045,7 @@ export class MainScene extends Phaser.Scene {
         cl.hitCooldown = 1.0;
         this.invulnTimer = 0.75;
         this.stormHits += 1;
-        const hitsLeft = Math.max(0, MAX_STORM_HITS - this.stormHits);
+        const hitsLeft = Math.max(0, this.maxStormHits - this.stormHits);
 
         gameAudio.playSfx(this, 'sfx_hit', 0.75);
         PixelVfx.play(this, 'hit-spark', this.mountSprite.x, this.mountSprite.y, { scale: 2, depth: 895 });
@@ -912,7 +1059,7 @@ export class MainScene extends Phaser.Scene {
           if (this.riderSprite && this.riderSprite.active) this.riderSprite.clearTint();
         });
 
-        if (this.stormHits >= MAX_STORM_HITS) {
+        if (this.stormHits >= this.maxStormHits) {
           this.forwardSpeed = 0;
           this.verticalVel = 0;
           this.spawnFloatingText(this.mountSprite.x, this.mountSprite.y - 42, Text.feedback.stormCrash, '#fca5a5');
@@ -935,11 +1082,11 @@ export class MainScene extends Phaser.Scene {
   private spawnFloatingText(x: number, y: number, message: string, color: string) {
     const txt = this.add
       .text(x, y, message, {
-        fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
+        fontFamily: FONT_FAMILY,
         fontSize: '20px',
         fontStyle: 'bold',
         color,
-        stroke: '#0f172a',
+        stroke: '#07142b',
         strokeThickness: 5,
       })
       .setOrigin(0.5)
@@ -998,12 +1145,10 @@ export class MainScene extends Phaser.Scene {
     const camX = this.chaseCamX;
     const camAlt = this.chaseCamAlt;
 
-    // Gentle sky pan when switching lanes
     this.skyBg.x = cx - camX * 0.08;
 
-    // 1. Draw converging 3-lane snowy boulevard
     this.trackGfx.clear();
-    this.trackGfx.fillStyle(0x0f172a, 1);
+    this.trackGfx.fillStyle(0x07142b, 1);
     this.trackGfx.fillRect(0, horizonY, w, h - horizonY);
 
     const sliceCount = 24;
@@ -1023,11 +1168,9 @@ export class MainScene extends Phaser.Scene {
       const roadLeftNear = pNear.x - TRACK_HALF_WIDTH * pNear.scale;
       const roadRightNear = pNear.x + TRACK_HALF_WIDTH * pNear.scale;
 
-      // Snow shoulder outside road
-      this.trackGfx.fillStyle(altBand ? 0x1e3a5f : 0x172554, 1);
+      this.trackGfx.fillStyle(altBand ? 0x132c52 : 0x0d2140, 1);
       this.fillTrapezoid(this.trackGfx, 0, pFar.y, w, pFar.y, w, pNear.y, 0, pNear.y);
 
-      // Crisp snowy boulevard track
       this.trackGfx.fillStyle(altBand ? 0xe0f2fe : 0xcbe4ff, 1);
       this.fillTrapezoid(
         this.trackGfx,
@@ -1041,24 +1184,21 @@ export class MainScene extends Phaser.Scene {
         pNear.y,
       );
 
-      // Glowing lane divider dashes at -82.5 and +82.5
       if (altBand) {
         const div = LANE_WIDTH * 0.5;
         [-div, div].forEach((dx) => {
           const lf = pFar.x + dx * pFar.scale;
           const ln = pNear.x + dx * pNear.scale;
-          this.trackGfx.lineStyle(Math.max(1.5, 4 * pNear.scale), 0x38bdf8, 0.7);
+          this.trackGfx.lineStyle(Math.max(1.5, 4 * pNear.scale), 0x38bdf8, 0.72);
           this.trackGfx.strokeLineShape(new Phaser.Geom.Line(lf, pFar.y, ln, pNear.y));
         });
       }
 
-      // Left & right snow curb highlights
       this.trackGfx.lineStyle(Math.max(2, 6 * pNear.scale), 0xf8fafc, 0.9);
       this.trackGfx.strokeLineShape(new Phaser.Geom.Line(roadLeftFar, pFar.y, roadLeftNear, pNear.y));
       this.trackGfx.strokeLineShape(new Phaser.Geom.Line(roadRightFar, pFar.y, roadRightNear, pNear.y));
     }
 
-    // 2. Project world props & collectibles
     this.shadowGfx.clear();
     const t = this.time.now * 0.004;
 
@@ -1145,6 +1285,9 @@ export class MainScene extends Phaser.Scene {
       cl.sprite.setPosition(proj.x, proj.y);
       cl.sprite.setDisplaySize(134 * proj.scale, 104 * proj.scale);
       cl.sprite.setDepth(800 - Math.min(790, Math.round(proj.dz * 0.3)));
+      if (cl.isBossWave) {
+        cl.sprite.setTint(0xfca5a5);
+      }
 
       if (shProj) {
         this.shadowGfx.fillStyle(0x0f172a, 0.42);
@@ -1163,7 +1306,6 @@ export class MainScene extends Phaser.Scene {
       gate.label.setAlpha(Phaser.Math.Clamp(proj.scale * 2.2, 0.25, 1));
     }
 
-    // 3. Project Player + Shadow + Rear Slingshot
     const aimPullZ = this.phase === 'AIM' ? -this.aimPullRatio * 55 : 0;
     const aimWorldX = this.phase === 'AIM' ? this.aimSteerOffset * 48 : this.playerX;
     const aimWorldAlt = this.phase === 'AIM' ? 28 - this.aimPullRatio * 14 : this.playerAlt;
@@ -1193,7 +1335,6 @@ export class MainScene extends Phaser.Scene {
       this.riderSprite.setDisplaySize(this.activeMount.rearRiderScale * pRatio, this.activeMount.rearRiderScale * pRatio);
       this.riderSprite.setAngle(this.mountSprite.angle);
 
-      // Rear slingshot & catapult cradle attached to the selected ride
       this.bandGfx.clear();
       this.cradleGfx.clear();
       this.trajectoryGfx.clear();
@@ -1209,7 +1350,6 @@ export class MainScene extends Phaser.Scene {
           const forkRightX = sProj.x + sSize * 0.27;
           const forkY = this.slingshotImg.y - sSize * 0.23;
 
-          // Compute left, right & bottom attachment anchors directly on the ride
           const cos = Math.cos(rad);
           const sin = Math.sin(rad);
           const hx = mW * this.activeMount.catapultHookX;
@@ -1222,7 +1362,6 @@ export class MainScene extends Phaser.Scene {
           const cradleX = pProj.x - cradleMidY * sin;
           const cradleY = pProj.y + cradleMidY * cos;
 
-          // Elastic catapult bands running behind the ride from fork tips to ride hooks
           this.bandGfx.lineStyle(11, 0x7f1d1d, 0.95);
           this.bandGfx.strokeLineShape(new Phaser.Geom.Line(forkLeftX, forkY, leftHookX, leftHookY));
           this.bandGfx.strokeLineShape(new Phaser.Geom.Line(forkRightX, forkY, rightHookX, rightHookY));
@@ -1230,12 +1369,10 @@ export class MainScene extends Phaser.Scene {
           this.bandGfx.strokeLineShape(new Phaser.Geom.Line(forkLeftX, forkY, leftHookX, leftHookY));
           this.bandGfx.strokeLineShape(new Phaser.Geom.Line(forkRightX, forkY, rightHookX, rightHookY));
 
-          // Golden fork-tip rings
           this.bandGfx.fillStyle(0xfacc15, 1);
           this.bandGfx.fillCircle(forkLeftX, forkY, 6);
           this.bandGfx.fillCircle(forkRightX, forkY, 6);
 
-          // Launch cradle harness attached across the back/bottom of the ride
           this.cradleGfx.lineStyle(10, 0x451a03, 0.95);
           this.cradleGfx.beginPath();
           this.cradleGfx.moveTo(leftHookX, leftHookY);
@@ -1250,7 +1387,6 @@ export class MainScene extends Phaser.Scene {
           this.cradleGfx.lineTo(rightHookX, rightHookY);
           this.cradleGfx.strokePath();
 
-          // Gold attachment clasps anchored onto the ride
           [
             [leftHookX, leftHookY],
             [rightHookX, rightHookY],
@@ -1261,10 +1397,9 @@ export class MainScene extends Phaser.Scene {
             this.cradleGfx.fillCircle(ax, ay, 5);
           });
 
-          // 3D perspective launch arc preview
           const power = Phaser.Math.Clamp(this.aimPullRatio, 0.25, 1);
           const launchMult = this.activeChar.launchMult * this.activeMount.launchMult * this.upgradeLaunchMult;
-          const simFwd = (580 + power * 520) * launchMult;
+          const simFwd = (580 + power * 520) * launchMult * this.activeRoute.speedMult;
           const simVert = (260 + power * 240) * launchMult;
           const simX = this.aimSteerOffset * 120;
 
@@ -1283,7 +1418,6 @@ export class MainScene extends Phaser.Scene {
       }
     }
 
-    // 4. Trail specks projected in 3D
     this.trailGfx.clear();
     for (const sp of this.trailSpecks) {
       const spProj = this.projectPoint(sp.x, sp.alt, sp.z, camX, camAlt, camZ, cx, horizonY, focal);
@@ -1323,17 +1457,24 @@ export class MainScene extends Phaser.Scene {
       phase: this.phase,
       distanceM: this.distanceM,
       score: this.score,
+      coinsLive: this.computeCoinsEarned(),
       gifts: this.giftsCollected,
       deliveries: this.deliveriesCount,
       boost: this.boostFuel,
       maxBoost: this.maxBoost,
       stormHits: this.stormHits,
-      maxStormHits: MAX_STORM_HITS,
+      maxStormHits: this.maxStormHits,
       speedKmh,
       altitudeM: altM,
       aimPowerPct,
       aimAngleDeg,
       isPulling: this.phase === 'AIM',
+      routeName: this.activeRoute.name,
+      routeGoalM: this.activeRoute.goalDistance,
+      gearIconKey: this.activeGear.id !== 'none' ? this.activeGear.iconKey : undefined,
+      gearName: this.activeGear.id !== 'none' ? this.activeGear.name : undefined,
+      bossActive: this.bossActive,
+      bossClearedWaves: this.bossClearedWaves,
     };
     this.events.emit('hud:update', payload);
   }

@@ -1,13 +1,10 @@
 import Phaser from 'phaser';
 import Text from '../../locales/en.json';
-import {
-  CHARACTERS,
-  MOUNTS,
-  getCharacterById,
-  getMountById,
-  type CharacterId,
-  type MountId,
-} from '../data/roster';
+import { MISSIONS, getGearById, getRouteById } from '../data/catalog';
+import { CHARACTERS, MOUNTS, getCharacterById, getMountById } from '../data/roster';
+import { renderMissionsModal } from '../ui/MissionsModal';
+import { renderSettingsModal } from '../ui/SettingsModal';
+import { renderWorkshopModal, type WorkshopTab } from '../ui/WorkshopModal';
 import { preloadGameAssets } from '../utils/assetLoader';
 import { gameAudio } from '../utils/audio';
 import { formatText } from '../utils/i18n';
@@ -16,20 +13,24 @@ import {
   getPlayerLevel,
   getUpgradeCost,
   loadRecords,
+  resetProgress,
   saveRecords,
 } from '../utils/storage';
-import { createPillButton, createScrollingSky } from '../utils/ui';
+import {
+  FONT_FAMILY,
+  THEME,
+  createPillButton,
+  createScrollingSky,
+  drawFrostedPanel,
+} from '../utils/ui';
 import { PixelVfx } from '../vfx/PixelVfx';
-
-type PickerMode = 'character' | 'mount' | null;
 
 export class TitleScene extends Phaser.Scene {
   private sky!: ReturnType<typeof createScrollingSky>;
   private uiRoot!: Phaser.GameObjects.Container;
   private modalRoot!: Phaser.GameObjects.Container;
-  private selectedCharId: CharacterId = 'santa';
-  private selectedMountId: MountId = 'sledge';
-  private activePicker: PickerMode = null;
+  private snowOverlay: Phaser.GameObjects.Sprite | null = null;
+  private modalOpen = false;
   private resizeHandler?: () => void;
 
   constructor() {
@@ -43,15 +44,13 @@ export class TitleScene extends Phaser.Scene {
 
   create() {
     gameAudio.ensureBgm(this);
-    const records = loadRecords();
-    this.selectedCharId = getCharacterById(records.characterId).id;
-    this.selectedMountId = getMountById(records.mountId).id;
-    this.activePicker = null;
+    this.modalOpen = false;
+    this.cameras.main.fadeIn(240, 7, 20, 43);
 
     this.sky = createScrollingSky(this, 0);
-    this.cameras.main.filters.external.addVignette(0.5, 0.5, 0.94, 0.26);
+    this.cameras.main.filters.external.addVignette(0.5, 0.5, 0.94, 0.28);
 
-    PixelVfx.play(this, 'snow', 0, 0, { depth: 40 });
+    this.syncSnowEffect();
 
     this.uiRoot = this.add.container(0, 0).setDepth(100);
     this.modalRoot = this.add.container(0, 0).setDepth(500);
@@ -70,13 +69,27 @@ export class TitleScene extends Phaser.Scene {
     });
   }
 
+  private syncSnowEffect() {
+    const quality = loadRecords().settings.graphicsQuality;
+    if (quality === 'low') {
+      if (this.snowOverlay) {
+        this.snowOverlay.destroy();
+        this.snowOverlay = null;
+      }
+    } else if (!this.snowOverlay || !this.snowOverlay.active) {
+      this.snowOverlay = PixelVfx.play(this, 'snow', 0, 0, { depth: 45 });
+    }
+  }
+
   private launchGame() {
-    if (this.activePicker) return;
+    if (this.modalOpen) return;
+    const records = loadRecords();
     gameAudio.ensureBgm(this);
-    gameAudio.playSfx(this, 'sfx_collect', 0.6);
+    gameAudio.playSfx(this, 'sfx_collect', 0.65);
     this.scene.start('MainScene', {
-      characterId: this.selectedCharId,
-      mountId: this.selectedMountId,
+      characterId: records.characterId,
+      mountId: records.mountId,
+      routeId: records.routeId,
     });
   }
 
@@ -89,11 +102,11 @@ export class TitleScene extends Phaser.Scene {
       coins: records.coins + reward,
       chestReady: false,
     });
-    gameAudio.playSfx(this, 'sfx_deliver', 0.7);
+    gameAudio.playSfx(this, 'sfx_deliver', 0.72);
     const w = this.cameras.main.width;
-    PixelVfx.play(this, 'collect-burst', w * 0.5, 128, { scale: 2, depth: 300 });
+    PixelVfx.play(this, 'collect-burst', w * 0.5, 148, { scale: 2, depth: 300 });
     this.buildLayout();
-    this.spawnToast(w * 0.5, 160, formatText(Text.title.chestBonusPopup, { coins: reward }), '#fde047');
+    this.spawnToast(w * 0.5, 184, formatText(Text.title.chestBonusPopup, { coins: reward }), '#fde047');
   }
 
   private buyUpgrade(kind: 'slingshot' | 'glide' | 'income') {
@@ -113,13 +126,13 @@ export class TitleScene extends Phaser.Scene {
 
     if (records.coins < cost) {
       gameAudio.playSfx(this, 'sfx_hit', 0.45, 1.15);
-      this.spawnToast(w * 0.5, h - 220, formatText(Text.title.notEnoughCoins, { cost }), '#fca5a5');
+      this.spawnToast(w * 0.5, h - 224, formatText(Text.title.notEnoughCoins, { cost }), '#fca5a5');
       return;
     }
 
     const next = { ...records, coins: records.coins - cost };
     let label = Text.title.slingshotCard;
-    let newLv = level + 1;
+    const newLv = level + 1;
     if (kind === 'slingshot') {
       next.slingshotLevel = newLv;
       label = Text.title.slingshotCard;
@@ -135,78 +148,161 @@ export class TitleScene extends Phaser.Scene {
     gameAudio.playSfx(this, 'sfx_boost', 0.65, 1.1);
     PixelVfx.play(this, 'collect-burst', w * 0.5, h - 120, { scale: 2, depth: 300 });
     this.buildLayout();
-    this.spawnToast(w * 0.5, h - 220, formatText(Text.title.upgradedPopup, { name: label, lv: newLv }), '#86efac');
+    this.spawnToast(w * 0.5, h - 224, formatText(Text.title.upgradedPopup, { name: label, lv: newLv }), '#86efac');
   }
 
   private shuffleCombo() {
+    const records = loadRecords();
     const nextChar = CHARACTERS[Phaser.Math.Between(0, CHARACTERS.length - 1)].id;
     const nextMount = MOUNTS[Phaser.Math.Between(0, MOUNTS.length - 1)].id;
-    this.selectedCharId = nextChar;
-    this.selectedMountId = nextMount;
-    const records = loadRecords();
     saveRecords({ ...records, characterId: nextChar, mountId: nextMount });
     gameAudio.playSfx(this, 'sfx_collect', 0.6, 1.15);
     this.buildLayout();
   }
 
+  private openWorkshop(tab: WorkshopTab) {
+    this.modalOpen = true;
+    renderWorkshopModal(
+      this,
+      this.modalRoot,
+      tab,
+      () => this.buildLayout(),
+      () => {
+        this.modalOpen = false;
+        this.buildLayout();
+      },
+    );
+  }
+
+  private openMissions(tab: 'map' | 'missions') {
+    this.modalOpen = true;
+    renderMissionsModal(
+      this,
+      this.modalRoot,
+      tab,
+      () => this.buildLayout(),
+      () => {
+        this.modalOpen = false;
+        this.launchGame();
+      },
+      () => {
+        this.modalOpen = false;
+        this.buildLayout();
+      },
+    );
+  }
+
+  private openSettings() {
+    this.modalOpen = true;
+    renderSettingsModal(
+      this,
+      this.modalRoot,
+      () => {
+        this.syncSnowEffect();
+      },
+      () => {
+        this.modalOpen = false;
+        this.buildLayout();
+      },
+    );
+  }
+
   private spawnToast(x: number, y: number, message: string, color: string) {
     const toast = this.add
       .text(x, y, message, {
-        fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
-        fontSize: '20px',
+        fontFamily: FONT_FAMILY,
+        fontSize: '19px',
         fontStyle: 'bold',
         color,
-        stroke: '#0f172a',
+        stroke: '#07142b',
         strokeThickness: 5,
       })
       .setOrigin(0.5)
-      .setDepth(600);
+      .setDepth(650);
 
     this.tweens.add({
       targets: toast,
       y: y - 44,
       alpha: 0,
-      duration: 900,
+      duration: 950,
       ease: 'Quad.easeOut',
       onComplete: () => toast.destroy(),
     });
   }
 
+  private countClaimableMissions(): number {
+    const records = loadRecords();
+    let count = 0;
+    for (const m of MISSIONS) {
+      if (records.missions.claimedIds.includes(m.id)) continue;
+      const curVal =
+        m.id === 'm_deliver3'
+          ? records.missions.deliveriesSingleRunBest
+          : m.id === 'm_gifts10'
+            ? records.missions.totalGifts
+            : m.id === 'm_dist300'
+              ? records.missions.bestDistance
+              : records.missions.totalRings;
+      if (curVal >= m.target) count++;
+    }
+    return count;
+  }
+
   private buildLayout() {
     this.uiRoot.removeAll(true);
-    this.modalRoot.removeAll(true);
 
     const w = this.cameras.main.width;
     const h = this.cameras.main.height;
     const records = loadRecords();
-    const activeChar = getCharacterById(this.selectedCharId);
-    const activeMount = getMountById(this.selectedMountId);
+    const activeChar = getCharacterById(records.characterId);
+    const activeMount = getMountById(records.mountId);
+    const activeRoute = getRouteById(records.routeId);
+    const activeGear = getGearById(records.equippedGearId);
+    const highGfx = records.settings.graphicsQuality === 'high';
 
-    // 1. Snowy Diorama Ground Slope & Festive Props
-    const horizonY = Math.round(h * 0.42);
+    // 1. Distant Flying Santa Sleigh across the moonlit aurora sky
+    const distantSleigh = this.add.image(-60, h * 0.19, 'santa_sleigh').setAlpha(0.75);
+    distantSleigh.setDisplaySize(54, 54);
+    this.uiRoot.add(distantSleigh);
+    this.tweens.add({
+      targets: distantSleigh,
+      x: w + 80,
+      y: h * 0.13,
+      duration: 11000,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
+
+    // 2. Snowy North Pole Village Diorama Foreground
+    const horizonY = Math.round(h * 0.39);
     const snowGfx = this.add.graphics();
-    snowGfx.fillStyle(0xdbeafe, 1);
+    snowGfx.fillStyle(0xcbe4ff, 1);
     snowGfx.fillRect(0, horizonY, w, h - horizonY);
-    snowGfx.fillStyle(0xf0f9ff, 1);
-    snowGfx.fillEllipse(w * 0.5, horizonY + 12, w * 1.4, 80);
-    snowGfx.fillStyle(0xbfdbfe, 0.55);
-    snowGfx.fillRect(0, h - 185, w, 185);
+    snowGfx.fillStyle(0xeef6ff, 1);
+    snowGfx.fillEllipse(w * 0.5, horizonY + 14, w * 1.45, 84);
+    snowGfx.fillStyle(0x93c5fd, 0.35);
+    snowGfx.fillRect(0, h - 196, w, 196);
     this.uiRoot.add(snowGfx);
 
-    // Background holiday diorama props (cottages, festive tree mount, slingshot rope)
-    const cottageRight = this.add.image(w * 0.82, horizonY + 4, 'chimney_house');
-    cottageRight.setDisplaySize(130, 130);
-    const treeLeft = this.add.image(w * 0.24, horizonY + 10, 'mount_tree');
-    treeLeft.setDisplaySize(100, 90);
-    const slingshotProp = this.add.image(w * 0.5, horizonY + 28, 'rear_slingshot');
-    slingshotProp.setDisplaySize(150, 150);
-    slingshotProp.setAlpha(0.92);
-    this.uiRoot.add([cottageRight, treeLeft, slingshotProp]);
+    // Large decorated Christmas tree + village cottages + rear slingshot
+    const treeDecor = this.add.image(w * 0.17, horizonY + 4, 'ui_tree');
+    treeDecor.setDisplaySize(134, 152);
+    if (highGfx) {
+      treeDecor.enableFilters();
+      treeDecor.filters.internal.addGlow(THEME.gold, 2, 0, 1);
+    }
 
-    // Stretched slingshot rope arc across the snowy stage behind hero
+    const cottageRight = this.add.image(w * 0.83, horizonY + 6, 'chimney_house');
+    cottageRight.setDisplaySize(128, 128);
+
+    const slingshotProp = this.add.image(w * 0.5, horizonY + 34, 'rear_slingshot').setAlpha(0.95);
+    slingshotProp.setDisplaySize(148, 148);
+    this.uiRoot.add([treeDecor, cottageRight, slingshotProp]);
+
+    // Stretched slingshot elastic arc behind launch pad
+    const padY = Math.round(h * 0.525);
     const ropeGfx = this.add.graphics();
-    const padY = Math.round(h * 0.545);
-    ropeGfx.lineStyle(5, 0x92400e, 0.9);
+    ropeGfx.lineStyle(5, 0x991b1b, 0.92);
     ropeGfx.beginPath();
     ropeGfx.moveTo(0, padY - 38);
     ropeGfx.lineTo(w * 0.5, padY + 4);
@@ -214,110 +310,127 @@ export class TitleScene extends Phaser.Scene {
     ropeGfx.strokePath();
     this.uiRoot.add(ropeGfx);
 
-    // 2. Top Porch Beam & Festive String Lights
+    // 3. Top Porch Beam & Twinkling Christmas String Lights
     const headerGfx = this.add.graphics();
-    headerGfx.fillStyle(0x78350f, 1);
+    headerGfx.fillStyle(0x5c280b, 1);
     headerGfx.fillRect(0, 0, w, 24);
-    headerGfx.fillStyle(0x92400e, 1);
+    headerGfx.fillStyle(0x78350f, 1);
     headerGfx.fillRect(0, 20, w, 6);
-    headerGfx.lineStyle(2, 0x1e293b, 0.9);
+    headerGfx.lineStyle(2, 0x0f172a, 0.9);
     headerGfx.strokeLineShape(new Phaser.Geom.Line(0, 52, w, 52));
     this.uiRoot.add(headerGfx);
 
     const lightColors = [0xef4444, 0xfacc15, 0x22c55e, 0x38bdf8, 0xf472b6];
-    const bulbCount = Math.max(8, Math.floor(w / 44));
-    const lightsGfx = this.add.graphics();
+    const bulbCount = Math.max(8, Math.floor(w / 42));
     for (let i = 0; i < bulbCount; i++) {
       const lx = ((i + 0.5) / bulbCount) * w;
       const ly = 56 + (i % 2) * 3;
       const col = lightColors[i % lightColors.length];
-      lightsGfx.fillStyle(col, 0.25);
-      lightsGfx.fillCircle(lx, ly, 10);
-      lightsGfx.fillStyle(col, 1);
-      lightsGfx.fillEllipse(lx, ly, 7, 11);
+      const bulb = this.add.graphics();
+      bulb.fillStyle(col, 0.28);
+      bulb.fillCircle(lx, ly, 10);
+      bulb.fillStyle(col, 1);
+      bulb.fillEllipse(lx, ly, 7, 11);
+      this.uiRoot.add(bulb);
+      this.tweens.add({
+        targets: bulb,
+        alpha: 0.45,
+        duration: 650 + (i % 3) * 260,
+        delay: i * 90,
+        yoyo: true,
+        repeat: -1,
+      });
     }
-    this.uiRoot.add(lightsGfx);
 
-    // 3. Top Currency Pills & Mute Gear Button
-    this.drawCurrencyPill(14, 30, 96, 'ui_gem', String(records.gems), 0x38bdf8);
-    this.drawCurrencyPill(118, 30, 104, 'ui_coin', String(records.coins), 0xfacc15);
-    this.drawTextPill(230, 30, 104, formatText(Text.title.bestBadge, { m: records.bestDistance }));
+    // 4. Top Frosted Currency Pills & Settings Gear Button
+    this.drawCurrencyPill(12, 26, 90, 'ui_gem', String(records.gems), THEME.iceCyan);
+    this.drawCurrencyPill(108, 26, 102, 'ui_coin', String(records.coins), THEME.gold);
+    this.drawTextPill(216, 26, Math.max(96, w - 274), formatText(Text.title.bestBadge, { m: records.bestDistance }), '#86efac');
 
-    const soundBtn = this.createIconCircleButton(w - 30, 32, gameAudio.isMuted() ? '🔇' : '🔊', () => {
-      gameAudio.toggleMute(this);
-      this.buildLayout();
-    });
-    this.uiRoot.add(soundBtn);
+    // Settings gear button top-right
+    const gearBtn = this.add.container(w - 28, 39);
+    const gearBg = this.add.graphics();
+    gearBg.fillStyle(THEME.panelFill, 0.92);
+    gearBg.fillCircle(0, 0, 19);
+    gearBg.lineStyle(2, THEME.frostBorder, 0.85);
+    gearBg.strokeCircle(0, 0, 19);
+    const gearImg = this.add.image(0, 0, 'ui_gear');
+    gearImg.setDisplaySize(26, 26);
+    const gearHit = this.add.zone(0, 0, 40, 40).setInteractive({ useHandCursor: true });
+    gearHit.on('pointerdown', () => this.openSettings());
+    gearBtn.add([gearBg, gearImg, gearHit]);
+    this.uiRoot.add(gearBtn);
 
-    // 4. LEVEL Badge & Chest [OPEN] Bar
+    // 5. Reference-Matched LEVEL Header + Title Ribbon + Chest [OPEN] Bar
     const playerLv = getPlayerLevel(records.totalDistance);
+    const titleRibbon = this.add
+      .text(w * 0.5, 68, Text.title.gameTitle.toUpperCase(), {
+        fontFamily: FONT_FAMILY,
+        fontSize: '12px',
+        fontStyle: 'bold',
+        color: '#fef08a',
+        stroke: '#7f1d1d',
+        strokeThickness: 4,
+      })
+      .setOrigin(0.5);
+
     const levelTxt = this.add
-      .text(w * 0.5, 80, formatText(Text.title.levelBadge, { n: playerLv }), {
-        fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
-        fontSize: '26px',
+      .text(w * 0.5, 91, `LEVEL ${playerLv}`, {
+        fontFamily: FONT_FAMILY,
+        fontSize: '27px',
         fontStyle: 'bold',
         color: '#ffffff',
-        stroke: '#0f172a',
+        stroke: '#07142b',
         strokeThickness: 6,
       })
       .setOrigin(0.5);
-    this.uiRoot.add(levelTxt);
+    if (highGfx) {
+      levelTxt.enableFilters();
+      levelTxt.filters.internal.addGlow(THEME.iceCyan, 2, 0, 1);
+    }
+    this.uiRoot.add([titleRibbon, levelTxt]);
 
-    const chestBarW = 198;
-    const chestBarH = 44;
-    const chestY = 122;
+    const chestBarW = 204;
+    const chestBarH = 42;
+    const chestY = 132;
     const chestBar = this.add.container(w * 0.5, chestY);
     const chestBg = this.add.graphics();
-    chestBg.fillStyle(0xfbbf24, 1);
-    chestBg.fillRoundedRect(-chestBarW / 2, -chestBarH / 2, chestBarW, chestBarH, 14);
-    chestBg.lineStyle(3, 0x78350f, 1);
-    chestBg.strokeRoundedRect(-chestBarW / 2, -chestBarH / 2, chestBarW, chestBarH, 14);
-
-    const chestIcon = this.add.image(-chestBarW / 2 + 24, -4, 'ui_chest');
-    chestIcon.setDisplaySize(48, 48);
-
-    const btnFill = records.chestReady ? 0x65a30d : 0x475569;
-    const btnBorder = records.chestReady ? 0xd9f99d : 0x94a3b8;
-    const openBtnBg = this.add.graphics();
-    openBtnBg.fillStyle(btnFill, 1);
-    openBtnBg.fillRoundedRect(-18, -15, 108, 30, 10);
-    openBtnBg.lineStyle(2, btnBorder, 1);
-    openBtnBg.strokeRoundedRect(-18, -15, 108, 30, 10);
-
-    const openBtnText = this.add
-      .text(36, 0, records.chestReady ? Text.title.openChest : Text.title.chestClaimed, {
-        fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
-        fontSize: records.chestReady ? '14px' : '10px',
-        fontStyle: 'bold',
-        color: '#ffffff',
-        stroke: '#0f172a',
-        strokeThickness: 3,
-      })
-      .setOrigin(0.5);
-
-    const chestHit = this.add.zone(0, 0, chestBarW, chestBarH).setInteractive({ useHandCursor: records.chestReady });
-    chestHit.on('pointerdown', () => this.claimChest());
-    chestBar.add([chestBg, chestIcon, openBtnBg, openBtnText, chestHit]);
+    drawFrostedPanel(chestBg, -chestBarW / 2, -chestBarH / 2, chestBarW, chestBarH, 14, THEME.gold, false, 0.95);
+    const chestIcon = this.add.image(-chestBarW / 2 + 24, -2, 'ui_chest');
+    chestIcon.setDisplaySize(44, 44);
+    const openBtn = createPillButton(sceneOrThis(this), {
+      x: 34,
+      y: 0,
+      width: 112,
+      height: 28,
+      label: records.chestReady ? Text.title.openChest : Text.title.chestClaimed,
+      fillColor: records.chestReady ? THEME.emerald : THEME.slateMuted,
+      borderColor: records.chestReady ? 0xa7f3d0 : 0x64748b,
+      fontSize: records.chestReady ? 13 : 10,
+      onClick: () => this.claimChest(),
+    });
+    chestBar.add([chestBg, chestIcon, openBtn]);
     this.uiRoot.add(chestBar);
 
-    // 5. Center Red Launch Disc + Active Character & Mount Showcase + Tap-to-Play Zone
+    // 6. Center Red/Gold Launch Disc + Active Hero + Mount + TAP TO PLAY (exact reference focus)
     const padGfx = this.add.graphics();
     padGfx.fillStyle(0x7f1d1d, 1);
-    padGfx.fillEllipse(w * 0.5, padY + 8, 176, 52);
-    padGfx.fillStyle(0xdc2626, 1);
-    padGfx.fillEllipse(w * 0.5, padY, 176, 50);
-    padGfx.lineStyle(3, 0xfef08a, 0.8);
-    padGfx.strokeEllipse(w * 0.5, padY, 166, 44);
+    padGfx.fillEllipse(w * 0.5, padY + 8, 182, 52);
+    padGfx.fillStyle(THEME.crimson, 1);
+    padGfx.fillEllipse(w * 0.5, padY, 182, 50);
+    padGfx.lineStyle(3, THEME.gold, 0.88);
+    padGfx.strokeEllipse(w * 0.5, padY, 170, 44);
     this.uiRoot.add(padGfx);
 
-    const heroY = padY - 34;
-    const heroScale = 1.15;
+    const heroY = padY - 36;
+    const heroScale = 1.18;
     const heroContainer = this.add.container(w * 0.5, heroY);
-
     const mountImg = this.add.image(0, 0, activeMount.textureKey);
     mountImg.setDisplaySize(activeMount.width * heroScale, activeMount.height * heroScale);
-    mountImg.enableFilters();
-    const mountGlow = mountImg.filters.internal.addGlow(activeMount.glowColor, 3, 0, 1);
+    if (highGfx) {
+      mountImg.enableFilters();
+      mountImg.filters.internal.addGlow(activeMount.glowColor, 3, 0, 1);
+    }
 
     const riderImg = this.add.image(
       activeMount.saddleOffsetX * heroScale,
@@ -325,111 +438,126 @@ export class TitleScene extends Phaser.Scene {
       activeChar.textureKey,
     );
     riderImg.setDisplaySize(activeMount.riderScale * heroScale, activeMount.riderScale * heroScale);
-
     heroContainer.add([mountImg, riderImg]);
     this.uiRoot.add(heroContainer);
 
     this.tweens.add({
       targets: heroContainer,
       y: heroY - 8,
-      duration: 1300,
+      duration: 1350,
       yoyo: true,
       repeat: -1,
       ease: 'Sine.easeInOut',
     });
-    this.tweens.add({
-      targets: mountGlow,
-      outerStrength: 7,
-      duration: 1100,
-      yoyo: true,
-      repeat: -1,
-      ease: 'Sine.easeInOut',
-    });
-
-    // Combo label + pulsing TAP TO PLAY prompt
-    const comboBadge = this.add
-      .text(w * 0.5, padY + 42, formatText(Text.select.readyCombo, { character: activeChar.name, mount: activeMount.name }), {
-        fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
-        fontSize: '13px',
-        fontStyle: 'bold',
-        color: '#0f172a',
-        backgroundColor: '#f8fafccc',
-        padding: { x: 10, y: 3 },
-      })
-      .setOrigin(0.5);
 
     const tapText = this.add
-      .text(w * 0.5, padY + 78, Text.title.tapToPlay, {
-        fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
+      .text(w * 0.5, padY + 56, 'TAP TO PLAY', {
+        fontFamily: FONT_FAMILY,
         fontSize: '26px',
         fontStyle: 'bold',
         color: '#ffffff',
-        stroke: '#0f172a',
+        stroke: '#07142b',
         strokeThickness: 6,
       })
       .setOrigin(0.5);
     this.tweens.add({
       targets: tapText,
-      alpha: 0.55,
-      y: padY + 74,
-      duration: 750,
+      alpha: 0.58,
+      y: padY + 52,
+      duration: 760,
       yoyo: true,
       repeat: -1,
       ease: 'Sine.easeInOut',
     });
 
-    // Large center tap-to-play hit zone (under side rails & bottom dock)
+    const routePill = this.add
+      .text(
+        w * 0.5,
+        padY + 84,
+        `${formatText(Text.select.readyCombo, { character: activeChar.name, mount: activeMount.name })}  •  ${activeRoute.name}`,
+        {
+          fontFamily: FONT_FAMILY,
+          fontSize: '11px',
+          fontStyle: 'bold',
+          color: '#fef08a',
+          backgroundColor: '#0b1d3acc',
+          padding: { x: 10, y: 3 },
+        },
+      )
+      .setOrigin(0.5);
+
     const playZone = this.add
-      .zone(w * 0.5, padY - 10, w - 180, 260)
+      .zone(w * 0.5, padY + 4, w - 180, 230)
       .setInteractive({ useHandCursor: true });
     playZone.on('pointerdown', () => this.launchGame());
-    this.uiRoot.add([playZone, comboBadge, tapText]);
 
-    // 6. Left & Right Floating Square Rail Buttons
-    const leftX = 48;
-    const rightX = w - 48;
+    this.uiRoot.add([playZone, tapText, routePill]);
 
-    const heroCard = this.createSideRailButton({
-      x: leftX,
-      y: 196,
-      textureKey: activeChar.textureKey,
-      label: Text.title.heroButton,
-      badgeText: '!',
-      badgeColor: 0xef4444,
-      onClick: () => this.openPicker('character'),
-    });
-    const rideCard = this.createSideRailButton({
-      x: leftX,
-      y: 288,
-      textureKey: activeMount.textureKey,
-      label: Text.title.rideButton,
-      badgeText: Text.title.pickBadge,
-      badgeColor: 0x22c55e,
-      onClick: () => this.openPicker('mount'),
-    });
+    // 7. Reference-Matched Left & Right Floating Square Rail Cards
+    const leftX = 46;
+    const rightX = w - 46;
+    const claimableCount = this.countClaimableMissions();
 
-    const shuffleCard = this.createSideRailButton({
-      x: rightX,
-      y: 196,
-      textureKey: 'boost_ring',
-      label: Text.title.randomButton,
-      badgeText: Text.title.newBadge,
-      badgeColor: 0xf59e0b,
-      onClick: () => this.shuffleCombo(),
-    });
-    const giftInfoCard = this.createSideRailButton({
-      x: rightX,
-      y: 288,
-      textureKey: 'gift_box',
-      label: Text.title.playButton,
-      badgeText: `${records.bestDistance}m`,
-      badgeColor: 0x0ea5e9,
-      onClick: () => this.launchGame(),
-    });
+    this.uiRoot.add([
+      // Left rail: Outfit, Missions, Workshop
+      this.createSideRailButton({
+        x: leftX,
+        y: 186,
+        textureKey: activeChar.textureKey,
+        label: Text.title.heroButton,
+        badgeText: '!',
+        badgeColor: THEME.crimson,
+        onClick: () => this.openWorkshop('outfits'),
+      }),
+      this.createSideRailButton({
+        x: leftX,
+        y: 274,
+        textureKey: 'ui_compass',
+        label: Text.title.missionsButton,
+        badgeText: claimableCount > 0 ? String(claimableCount) : Text.title.newBadge,
+        badgeColor: claimableCount > 0 ? THEME.crimson : THEME.emerald,
+        onClick: () => this.openMissions('missions'),
+      }),
+      this.createSideRailButton({
+        x: leftX,
+        y: 362,
+        textureKey: 'ui_chest',
+        label: Text.title.workshopButton,
+        badgeText: 'SHOP',
+        badgeColor: THEME.goldDark,
+        onClick: () => this.openWorkshop('upgrades'),
+      }),
+      // Right rail: Sleigh/Ride, Map/Route, Lower-Right Gear Unlock Card
+      this.createSideRailButton({
+        x: rightX,
+        y: 186,
+        textureKey: activeMount.textureKey,
+        label: Text.title.rideButton,
+        badgeText: '5',
+        badgeColor: THEME.emerald,
+        onClick: () => this.openWorkshop('rides'),
+      }),
+      this.createSideRailButton({
+        x: rightX,
+        y: 274,
+        textureKey: 'boost_ring',
+        label: Text.missions.tabMap,
+        badgeText: '4',
+        badgeColor: THEME.iceCyan,
+        onClick: () => this.openMissions('map'),
+      }),
+      this.createSideRailButton({
+        x: rightX,
+        y: padY - 12,
+        textureKey: activeGear.iconKey,
+        label: Text.workshop.tabGear,
+        badgeText: activeGear.id === 'none' ? 'GET' : 'ON',
+        badgeColor: activeGear.id === 'none' ? THEME.crimson : THEME.emerald,
+        onClick: () => this.openWorkshop('gear'),
+      }),
+    ]);
 
-    this.uiRoot.add([heroCard, rideCard, shuffleCard, giftInfoCard]);
-
-    // 7. Bottom 3 Upgrade Cards (SLINGSHOT, SLED, INCOME)
+    // 8. Bottom 3 Frosted Illustrated Upgrade Cards (SLINGSHOT, SLED, INCOME)
     const cardGap = 10;
     const marginX = 14;
     const cardW = Math.floor((w - marginX * 2 - cardGap * 2) / 3);
@@ -450,7 +578,7 @@ export class TitleScene extends Phaser.Scene {
         title: Text.title.slingshotCard,
         level: records.slingshotLevel,
         textureKey: 'slingshot',
-        pipColor: 0xef4444,
+        pipColor: THEME.crimson,
         cost: slingCost,
         canAfford: records.coins >= slingCost,
         onUpgrade: () => this.buyUpgrade('slingshot'),
@@ -463,7 +591,7 @@ export class TitleScene extends Phaser.Scene {
         title: Text.title.sledCard,
         level: records.glideLevel,
         textureKey: activeMount.textureKey,
-        pipColor: 0x38bdf8,
+        pipColor: THEME.iceCyan,
         cost: glideCost,
         canAfford: records.coins >= glideCost,
         onUpgrade: () => this.buyUpgrade('glide'),
@@ -476,7 +604,7 @@ export class TitleScene extends Phaser.Scene {
         title: Text.title.incomeCard,
         level: records.incomeLevel,
         textureKey: 'ui_coin',
-        pipColor: 0xfacc15,
+        pipColor: THEME.gold,
         cost: incomeCost,
         canAfford: records.coins >= incomeCost,
         cornerTag: formatText(Text.title.incomeMult, {
@@ -485,66 +613,36 @@ export class TitleScene extends Phaser.Scene {
         onUpgrade: () => this.buyUpgrade('income'),
       }),
     ]);
-
-    if (this.activePicker) {
-      this.buildPickerModal();
-    }
   }
 
   private drawCurrencyPill(x: number, y: number, width: number, iconKey: string, value: string, glowHex: number) {
     const gfx = this.add.graphics();
-    gfx.fillStyle(0x0f172a, 0.78);
-    gfx.fillRoundedRect(x, y, width, 28, 14);
-    gfx.lineStyle(2, glowHex, 0.6);
-    gfx.strokeRoundedRect(x, y, width, 28, 14);
-
-    const icon = this.add.image(x + 15, y + 14, iconKey);
-    icon.setDisplaySize(22, 22);
-
+    drawFrostedPanel(gfx, x, y, width, 26, 13, glowHex, false, 0.9);
+    const icon = this.add.image(x + 14, y + 13, iconKey);
+    icon.setDisplaySize(18, 18);
     const txt = this.add
-      .text(x + width - 10, y + 14, value, {
-        fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
-        fontSize: '14px',
+      .text(x + width - 9, y + 13, value, {
+        fontFamily: FONT_FAMILY,
+        fontSize: '13px',
         fontStyle: 'bold',
         color: '#ffffff',
       })
       .setOrigin(1, 0.5);
-
     this.uiRoot.add([gfx, icon, txt]);
   }
 
-  private drawTextPill(x: number, y: number, width: number, value: string) {
+  private drawTextPill(x: number, y: number, width: number, value: string, colorHex: string) {
     const gfx = this.add.graphics();
-    gfx.fillStyle(0x0f172a, 0.72);
-    gfx.fillRoundedRect(x, y, width, 28, 14);
-    gfx.lineStyle(1.5, 0x94a3b8, 0.5);
-    gfx.strokeRoundedRect(x, y, width, 28, 14);
-
+    drawFrostedPanel(gfx, x, y, width, 26, 13, THEME.frostBorder, false, 0.85);
     const txt = this.add
-      .text(x + width * 0.5, y + 14, value, {
-        fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
-        fontSize: '12px',
+      .text(x + width * 0.5, y + 13, value, {
+        fontFamily: FONT_FAMILY,
+        fontSize: '11px',
         fontStyle: 'bold',
-        color: '#fde047',
+        color: colorHex,
       })
       .setOrigin(0.5);
-
     this.uiRoot.add([gfx, txt]);
-  }
-
-  private createIconCircleButton(x: number, y: number, iconText: string, onClick: () => void) {
-    const c = this.add.container(x, y);
-    const g = this.add.graphics();
-    g.fillStyle(0x0f172a, 0.78);
-    g.fillCircle(0, 0, 18);
-    g.lineStyle(2, 0xe2e8f0, 0.75);
-    g.strokeCircle(0, 0, 18);
-
-    const t = this.add.text(0, 0, iconText, { fontSize: '16px' }).setOrigin(0.5);
-    const hit = this.add.zone(0, 0, 38, 38).setInteractive({ useHandCursor: true });
-    hit.on('pointerdown', onClick);
-    c.add([g, t, hit]);
-    return c;
   }
 
   private createSideRailButton(cfg: {
@@ -557,47 +655,50 @@ export class TitleScene extends Phaser.Scene {
     onClick: () => void;
   }): Phaser.GameObjects.Container {
     const c = this.add.container(cfg.x, cfg.y);
-    const size = 68;
+    const size = 66;
 
     const bg = this.add.graphics();
-    bg.fillStyle(0xbae6fd, 0.94);
-    bg.fillRoundedRect(-size / 2, -size / 2, size, size, 14);
-    bg.lineStyle(3, 0xffffff, 0.95);
-    bg.strokeRoundedRect(-size / 2, -size / 2, size, size, 14);
+    drawFrostedPanel(bg, -size / 2, -size / 2, size, size, 14, THEME.frostBorder, true, 0.92);
 
     const icon = this.add.image(0, -6, cfg.textureKey);
-    icon.setDisplaySize(44, 44);
+    icon.setDisplaySize(40, 40);
 
     const lblBg = this.add.graphics();
-    lblBg.fillStyle(0x1e3a8a, 0.92);
-    lblBg.fillRoundedRect(-size / 2 + 4, size / 2 - 20, size - 8, 17, 6);
+    lblBg.fillStyle(0x07142b, 0.92);
+    lblBg.fillRoundedRect(-size / 2 + 4, size / 2 - 19, size - 8, 15, 6);
 
     const lbl = this.add
       .text(0, size / 2 - 11, cfg.label, {
-        fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
-        fontSize: '10px',
+        fontFamily: FONT_FAMILY,
+        fontSize: '9px',
         fontStyle: 'bold',
-        color: '#ffffff',
+        color: '#fef08a',
       })
       .setOrigin(0.5);
 
-    const badgeW = Math.max(22, cfg.badgeText.length * 7 + 10);
+    const badgeW = Math.max(20, cfg.badgeText.length * 6 + 10);
     const badge = this.add.graphics();
     badge.fillStyle(cfg.badgeColor, 1);
-    badge.fillRoundedRect(size / 2 - badgeW + 6, -size / 2 - 6, badgeW, 18, 9);
+    badge.fillRoundedRect(size / 2 - badgeW + 6, -size / 2 - 6, badgeW, 17, 8);
     badge.lineStyle(2, 0xffffff, 1);
-    badge.strokeRoundedRect(size / 2 - badgeW + 6, -size / 2 - 6, badgeW, 18, 9);
+    badge.strokeRoundedRect(size / 2 - badgeW + 6, -size / 2 - 6, badgeW, 17, 8);
 
     const badgeTxt = this.add
-      .text(size / 2 - badgeW / 2 + 6, -size / 2 + 3, cfg.badgeText, {
-        fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
-        fontSize: '10px',
+      .text(size / 2 - badgeW / 2 + 6, -size / 2 + 2.5, cfg.badgeText, {
+        fontFamily: FONT_FAMILY,
+        fontSize: '9px',
         fontStyle: 'bold',
         color: '#ffffff',
       })
       .setOrigin(0.5);
 
     const hit = this.add.zone(0, 0, size, size).setInteractive({ useHandCursor: true });
+    hit.on('pointerover', () => {
+      this.tweens.add({ targets: c, y: cfg.y - 3, duration: 100, ease: 'Quad.easeOut' });
+    });
+    hit.on('pointerout', () => {
+      this.tweens.add({ targets: c, y: cfg.y, duration: 100, ease: 'Quad.easeOut' });
+    });
     hit.on('pointerdown', cfg.onClick);
 
     c.add([bg, icon, lblBg, lbl, badge, badgeTxt, hit]);
@@ -623,309 +724,100 @@ export class TitleScene extends Phaser.Scene {
     const h = cfg.height;
 
     const cardBg = this.add.graphics();
-    cardBg.fillStyle(0x1e3a5f, 0.94);
-    cardBg.fillRoundedRect(-w / 2, -h / 2, w, h, 14);
-    cardBg.lineStyle(3, 0x93c5fd, 0.85);
-    cardBg.strokeRoundedRect(-w / 2, -h / 2, w, h, 14);
+    drawFrostedPanel(cardBg, -w / 2, -h / 2, w, h, 14, cfg.pipColor, true, 0.94);
 
-    // Title + Level circle badge
     const title = this.add
-      .text(-w / 2 + 8, -h / 2 + 12, cfg.title, {
-        fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
-        fontSize: '12px',
+      .text(-w / 2 + 8, -h / 2 + 13, cfg.title, {
+        fontFamily: FONT_FAMILY,
+        fontSize: '11px',
         fontStyle: 'bold',
-        color: '#ffffff',
-        stroke: '#0f172a',
+        color: '#fef08a',
+        stroke: '#07142b',
         strokeThickness: 3,
       })
       .setOrigin(0, 0.5);
 
     const lvCircle = this.add.graphics();
-    lvCircle.fillStyle(0x0f172a, 1);
-    lvCircle.fillCircle(w / 2 - 6, -h / 2 + 6, 13);
-    lvCircle.lineStyle(2, 0xe2e8f0, 0.9);
-    lvCircle.strokeCircle(w / 2 - 6, -h / 2 + 6, 13);
+    lvCircle.fillStyle(0x07142b, 1);
+    lvCircle.fillCircle(w / 2 - 8, -h / 2 + 8, 12);
+    lvCircle.lineStyle(2, THEME.gold, 0.95);
+    lvCircle.strokeCircle(w / 2 - 8, -h / 2 + 8, 12);
 
     const lvTxt = this.add
-      .text(w / 2 - 6, -h / 2 + 6, String(cfg.level), {
-        fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
-        fontSize: '12px',
+      .text(w / 2 - 8, -h / 2 + 8, String(cfg.level), {
+        fontFamily: FONT_FAMILY,
+        fontSize: '11px',
         fontStyle: 'bold',
         color: '#ffffff',
       })
       .setOrigin(0.5);
 
-    // Frosty inner icon box
     const boxW = w - 16;
-    const boxH = 68;
+    const boxH = 66;
     const boxY = -14;
     const boxBg = this.add.graphics();
-    boxBg.fillStyle(0xdbeafe, 0.92);
+    boxBg.fillStyle(0xe0f2fe, 0.16);
     boxBg.fillRoundedRect(-boxW / 2, boxY - boxH / 2, boxW, boxH, 10);
+    boxBg.lineStyle(1, 0xffffff, 0.18);
+    boxBg.strokeRoundedRect(-boxW / 2, boxY - boxH / 2, boxW, boxH, 10);
 
     const icon = this.add.image(0, boxY, cfg.textureKey);
-    icon.setDisplaySize(54, 54);
+    icon.setDisplaySize(52, 52);
 
     c.add([cardBg, title, lvCircle, lvTxt, boxBg, icon]);
 
     if (cfg.cornerTag) {
       const tag = this.add
         .text(boxW / 2 - 4, boxY + boxH / 2 - 4, cfg.cornerTag, {
-          fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
-          fontSize: '14px',
+          fontFamily: FONT_FAMILY,
+          fontSize: '13px',
           fontStyle: 'bold',
-          color: '#ffffff',
-          stroke: '#0f172a',
+          color: '#fef08a',
+          stroke: '#07142b',
           strokeThickness: 4,
         })
         .setOrigin(1, 1);
       c.add(tag);
     }
 
-    // 5 Level Pips
     const pipW = Math.floor((w - 28) / MAX_UPGRADE_LEVEL);
     const pipStartX = -((pipW + 3) * MAX_UPGRADE_LEVEL - 3) / 2;
-    const pipY = 31;
+    const pipY = 30;
     const pipsGfx = this.add.graphics();
     for (let i = 0; i < MAX_UPGRADE_LEVEL; i++) {
       const filled = i < cfg.level;
-      pipsGfx.fillStyle(filled ? cfg.pipColor : 0x64748b, filled ? 1 : 0.65);
-      pipsGfx.fillRoundedRect(pipStartX + i * (pipW + 3), pipY, pipW, 11, 3);
+      pipsGfx.fillStyle(filled ? cfg.pipColor : 0x475569, filled ? 1 : 0.65);
+      pipsGfx.fillRoundedRect(pipStartX + i * (pipW + 3), pipY, pipW, 10, 3);
     }
     c.add(pipsGfx);
 
-    // Upgrade Button
     const isMaxed = cfg.level >= MAX_UPGRADE_LEVEL;
     const btnW = w - 14;
     const btnH = 34;
     const btnY = h / 2 - 23;
-    const btnBg = this.add.graphics();
-    const fill = isMaxed ? 0x15803d : cfg.canAfford ? 0x0ea5e9 : 0x52525b;
-    const border = isMaxed ? 0x86efac : cfg.canAfford ? 0xbae6fd : 0x94a3b8;
-    btnBg.fillStyle(fill, 1);
-    btnBg.fillRoundedRect(-btnW / 2, btnY - btnH / 2, btnW, btnH, 9);
-    btnBg.lineStyle(2, border, 1);
-    btnBg.strokeRoundedRect(-btnW / 2, btnY - btnH / 2, btnW, btnH, 9);
-    c.add(btnBg);
-
-    if (isMaxed) {
-      const maxTxt = this.add
-        .text(0, btnY, Text.title.maxedBtn, {
-          fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
-          fontSize: '12px',
-          fontStyle: 'bold',
-          color: '#ffffff',
-        })
-        .setOrigin(0.5);
-      c.add(maxTxt);
-    } else {
-      const upgTxt = this.add
-        .text(0, btnY - 6, Text.title.upgradeBtn, {
-          fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
-          fontSize: '10px',
-          fontStyle: 'bold',
-          color: '#ffffff',
-          stroke: '#0f172a',
-          strokeThickness: 2,
-        })
-        .setOrigin(0.5);
-
-      const coinMini = this.add.image(-12, btnY + 7, 'ui_coin');
-      coinMini.setDisplaySize(13, 13);
-
-      const costTxt = this.add
-        .text(-2, btnY + 7, String(cfg.cost), {
-          fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
-          fontSize: '11px',
-          fontStyle: 'bold',
-          color: cfg.canAfford ? '#fef08a' : '#e2e8f0',
-        })
-        .setOrigin(0, 0.5);
-
-      const hit = this.add.zone(0, btnY, btnW, btnH).setInteractive({ useHandCursor: true });
-      hit.on('pointerdown', cfg.onUpgrade);
-      c.add([upgTxt, coinMini, costTxt, hit]);
-    }
-
-    return c;
-  }
-
-  private openPicker(mode: PickerMode) {
-    this.activePicker = mode;
-    gameAudio.playSfx(this, 'sfx_collect', 0.45, 1.05);
-    this.buildPickerModal();
-  }
-
-  private buildPickerModal() {
-    this.modalRoot.removeAll(true);
-    if (!this.activePicker) return;
-
-    const w = this.cameras.main.width;
-    const h = this.cameras.main.height;
-
-    const backdrop = this.add.graphics();
-    backdrop.fillStyle(0x020617, 0.8);
-    backdrop.fillRect(0, 0, w, h);
-    const blockZone = this.add.zone(w * 0.5, h * 0.5, w, h).setInteractive();
-    this.modalRoot.add([backdrop, blockZone]);
-
-    const isChar = this.activePicker === 'character';
-    const panelW = Math.min(430, w - 24);
-    const panelH = isChar ? 480 : 390;
-    const cx = w * 0.5;
-    const cy = h * 0.5;
-
-    const panel = this.add.graphics();
-    panel.fillStyle(0x0f172a, 0.96);
-    panel.fillRoundedRect(cx - panelW / 2, cy - panelH / 2, panelW, panelH, 20);
-    panel.lineStyle(3, isChar ? 0xfacc15 : 0x38bdf8, 0.9);
-    panel.strokeRoundedRect(cx - panelW / 2, cy - panelH / 2, panelW, panelH, 20);
-    this.modalRoot.add(panel);
-
-    const heading = this.add
-      .text(cx, cy - panelH / 2 + 30, isChar ? Text.select.characterHeading : Text.select.mountHeading, {
-        fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
-        fontSize: '18px',
-        fontStyle: 'bold',
-        color: isChar ? '#fde047' : '#7dd3fc',
-      })
-      .setOrigin(0.5);
-    this.modalRoot.add(heading);
-
-    if (isChar) {
-      const cols = 2;
-      const cellW = Math.floor((panelW - 42) / cols);
-      const cellH = 80;
-      const gap = 10;
-      const gridStartX = cx - ((cellW * cols + gap) / 2) + cellW / 2;
-      const gridStartY = cy - panelH / 2 + 102;
-
-      CHARACTERS.forEach((charDef, idx) => {
-        const col = idx % cols;
-        const row = Math.floor(idx / cols);
-        const x = gridStartX + col * (cellW + gap);
-        const y = gridStartY + row * (cellH + gap);
-        const selected = charDef.id === this.selectedCharId;
-
-        const card = this.createModalItemCard({
-          x,
-          y,
-          width: cellW,
-          height: cellH,
-          textureKey: charDef.textureKey,
-          name: charDef.name,
-          perk: charDef.perk,
-          selected,
-          accentColor: 0xfacc15,
-          onSelect: () => {
-            this.selectedCharId = charDef.id;
-            const records = loadRecords();
-            saveRecords({ ...records, characterId: charDef.id });
-            this.activePicker = null;
-            gameAudio.playSfx(this, 'sfx_collect', 0.6, 1.15);
-            this.buildLayout();
-          },
-        });
-        this.modalRoot.add(card);
-      });
-    } else {
-      const cellW = panelW - 44;
-      const cellH = 50;
-      const gap = 8;
-      const startY = cy - panelH / 2 + 86;
-
-      MOUNTS.forEach((mountDef, idx) => {
-        const y = startY + idx * (cellH + gap);
-        const selected = mountDef.id === this.selectedMountId;
-
-        const card = this.createModalItemCard({
-          x: cx,
-          y,
-          width: cellW,
-          height: cellH,
-          textureKey: mountDef.textureKey,
-          name: mountDef.name,
-          perk: mountDef.perk,
-          selected,
-          accentColor: 0x38bdf8,
-          onSelect: () => {
-            this.selectedMountId = mountDef.id;
-            const records = loadRecords();
-            saveRecords({ ...records, mountId: mountDef.id });
-            this.activePicker = null;
-            gameAudio.playSfx(this, 'sfx_collect', 0.6, 0.95);
-            this.buildLayout();
-          },
-        });
-        this.modalRoot.add(card);
-      });
-    }
-
-    const closeBtn = createPillButton(this, {
-      x: cx,
-      y: cy + panelH / 2 - 34,
-      width: 148,
-      height: 40,
-      label: Text.title.closeModal,
-      fillColor: 0x1e293b,
-      borderColor: 0x94a3b8,
-      fontSize: 15,
-      onClick: () => {
-        this.activePicker = null;
-        this.buildLayout();
-      },
+    const btn = createPillButton(this, {
+      x: 0,
+      y: btnY,
+      width: btnW,
+      height: btnH,
+      label: isMaxed ? Text.title.maxedBtn : String(cfg.cost),
+      iconKey: isMaxed ? undefined : 'ui_coin',
+      iconSize: 15,
+      fillColor: isMaxed ? THEME.emeraldDark : cfg.canAfford ? THEME.emerald : THEME.slateMuted,
+      borderColor: isMaxed ? 0x86efac : cfg.canAfford ? 0xa7f3d0 : 0x64748b,
+      fontSize: 12,
+      onClick: cfg.onUpgrade,
     });
-    this.modalRoot.add(closeBtn);
-  }
+    c.add(btn);
 
-  private createModalItemCard(cfg: {
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-    textureKey: string;
-    name: string;
-    perk: string;
-    selected: boolean;
-    accentColor: number;
-    onSelect: () => void;
-  }): Phaser.GameObjects.Container {
-    const c = this.add.container(cfg.x, cfg.y);
-    const bg = this.add.graphics();
-    bg.fillStyle(cfg.selected ? 0x1e3a5f : 0x1e293b, 0.95);
-    bg.fillRoundedRect(-cfg.width / 2, -cfg.height / 2, cfg.width, cfg.height, 12);
-    bg.lineStyle(cfg.selected ? 3 : 1.5, cfg.selected ? cfg.accentColor : 0x475569, 1);
-    bg.strokeRoundedRect(-cfg.width / 2, -cfg.height / 2, cfg.width, cfg.height, 12);
-
-    const iconSize = Math.min(46, cfg.height - 10);
-    const icon = this.add.image(-cfg.width / 2 + 28, 0, cfg.textureKey);
-    icon.setDisplaySize(iconSize, iconSize);
-
-    const nameTxt = this.add
-      .text(-cfg.width / 2 + 58, -9, cfg.name, {
-        fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
-        fontSize: '14px',
-        fontStyle: 'bold',
-        color: cfg.selected ? '#fef08a' : '#ffffff',
-      })
-      .setOrigin(0, 0.5);
-
-    const perkTxt = this.add
-      .text(-cfg.width / 2 + 58, 10, cfg.perk, {
-        fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
-        fontSize: '11px',
-        color: '#86efac',
-      })
-      .setOrigin(0, 0.5);
-
-    const hit = this.add.zone(0, 0, cfg.width, cfg.height).setInteractive({ useHandCursor: true });
-    hit.on('pointerdown', cfg.onSelect);
-
-    c.add([bg, icon, nameTxt, perkTxt, hit]);
     return c;
   }
 
   update(_time: number, delta: number) {
     this.sky.update(delta * 0.02, this.cameras.main.width, this.cameras.main.height);
   }
+}
+
+function sceneOrThis(scene: Phaser.Scene): Phaser.Scene {
+  return scene;
 }

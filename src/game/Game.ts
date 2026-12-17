@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import { BootScene } from "./scenes/BootScene";
 import { GameOverScene } from "./scenes/GameOverScene";
 import { HudScene } from "./scenes/HudScene";
 import { MainScene } from "./scenes/MainScene";
@@ -30,7 +31,7 @@ export const createGame = (parent: string) => {
         debug: false,
       },
     },
-    scene: [TitleScene, MainScene, HudScene, GameOverScene],
+    scene: [BootScene, TitleScene, MainScene, HudScene, GameOverScene],
     scale: {
       mode: Phaser.Scale.RESIZE,
       autoCenter: Phaser.Scale.CENTER_BOTH,

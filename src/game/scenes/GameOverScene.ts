@@ -1,11 +1,18 @@
 import Phaser from 'phaser';
 import Text from '../../locales/en.json';
 import { getCharacterById, getMountById, type CharacterId, type MountId } from '../data/roster';
+import { renderWorkshopModal } from '../ui/WorkshopModal';
 import { preloadGameAssets } from '../utils/assetLoader';
 import { gameAudio } from '../utils/audio';
 import { formatText } from '../utils/i18n';
 import { loadRecords } from '../utils/storage';
-import { createPillButton, createScrollingSky } from '../utils/ui';
+import {
+  FONT_FAMILY,
+  THEME,
+  createPillButton,
+  createScrollingSky,
+  drawFrostedPanel,
+} from '../utils/ui';
 import { PixelVfx } from '../vfx/PixelVfx';
 
 export interface RunSummary {
@@ -16,6 +23,8 @@ export interface RunSummary {
   deliveries: number;
   isNewRecord: boolean;
   crashedByStorm?: boolean;
+  routeConquered?: boolean;
+  routeName?: string;
   characterId?: CharacterId;
   mountId?: MountId;
 }
@@ -23,6 +32,7 @@ export interface RunSummary {
 export class GameOverScene extends Phaser.Scene {
   private sky!: ReturnType<typeof createScrollingSky>;
   private uiRoot!: Phaser.GameObjects.Container;
+  private modalRoot!: Phaser.GameObjects.Container;
   private summary: RunSummary = {
     distanceM: 0,
     score: 0,
@@ -47,6 +57,8 @@ export class GameOverScene extends Phaser.Scene {
       deliveries: data?.deliveries ?? 0,
       isNewRecord: Boolean(data?.isNewRecord),
       crashedByStorm: Boolean(data?.crashedByStorm),
+      routeConquered: Boolean(data?.routeConquered),
+      routeName: data?.routeName ?? '',
       characterId: data?.characterId ?? records.characterId,
       mountId: data?.mountId ?? records.mountId,
     };
@@ -62,17 +74,20 @@ export class GameOverScene extends Phaser.Scene {
     this.sky = createScrollingSky(this, 0);
     this.cameras.main.filters.external.addVignette(0.5, 0.5, 0.94, 0.36);
 
-    PixelVfx.play(this, 'snow', 0, 0, { depth: 30 });
+    if (loadRecords().settings.graphicsQuality !== 'low') {
+      PixelVfx.play(this, 'snow', 0, 0, { depth: 30 });
+    }
 
     this.uiRoot = this.add.container(0, 0).setDepth(100);
+    this.modalRoot = this.add.container(0, 0).setDepth(400);
     this.buildLayout();
 
-    if (this.summary.isNewRecord) {
-      gameAudio.playSfx(this, 'sfx_deliver', 0.75);
+    if (this.summary.isNewRecord || this.summary.routeConquered) {
+      gameAudio.playSfx(this, 'sfx_deliver', 0.78);
       const w = this.cameras.main.width;
       const h = this.cameras.main.height;
-      PixelVfx.play(this, 'firework-burst', w * 0.22, h * 0.28, { scale: 1, depth: 90 });
-      PixelVfx.play(this, 'firework-burst', w * 0.78, h * 0.28, { scale: 1, depth: 90 });
+      PixelVfx.play(this, 'firework-burst', w * 0.22, h * 0.24, { scale: 1, depth: 90 });
+      PixelVfx.play(this, 'firework-burst', w * 0.78, h * 0.24, { scale: 1, depth: 90 });
     }
 
     this.resizeHandler = () => {
@@ -96,22 +111,41 @@ export class GameOverScene extends Phaser.Scene {
     const activeChar = getCharacterById(this.summary.characterId);
     const activeMount = getMountById(this.summary.mountId);
 
-    const cardW = Math.min(500, w - 40);
-    const cardH = Math.min(530, h - 40);
+    const cardW = Math.min(440, w - 24);
+    const cardH = Math.min(580, h - 36);
     const cx = w * 0.5;
     const cy = h * 0.5;
+    const px = cx - cardW / 2;
+    const py = cy - cardH / 2;
+
+    const isVictory = Boolean(this.summary.routeConquered || this.summary.isNewRecord);
+    const borderCol = this.summary.crashedByStorm
+      ? THEME.crimson
+      : isVictory
+        ? THEME.gold
+        : THEME.frostBorder;
 
     const panel = this.add.graphics();
-    panel.fillStyle(0x0f172a, 0.88);
-    panel.fillRoundedRect(cx - cardW / 2, cy - cardH / 2, cardW, cardH, 22);
-    panel.lineStyle(3, this.summary.isNewRecord ? 0xfacc15 : 0x38bdf8, 0.85);
-    panel.strokeRoundedRect(cx - cardW / 2, cy - cardH / 2, cardW, cardH, 22);
+    drawFrostedPanel(panel, px, py, cardW, cardH, 24, borderCol, true, 0.94);
     this.uiRoot.add(panel);
 
+    // Character + Mount showcase emblem at top
+    const crestIcon = this.add.image(cx - 24, py + 52, activeMount.textureKey);
+    crestIcon.setDisplaySize(54, 48);
+    const riderIcon = this.add.image(cx + 22, py + 48, activeChar.textureKey);
+    riderIcon.setDisplaySize(48, 48);
+    this.uiRoot.add([crestIcon, riderIcon]);
+
+    const headingText = this.summary.crashedByStorm
+      ? Text.gameOver.stormHeading
+      : this.summary.routeConquered
+        ? Text.gameOver.heading
+        : Text.gameOver.completeHeading;
+
     const heading = this.add
-      .text(cx, cy - cardH / 2 + 38, this.summary.crashedByStorm ? Text.gameOver.stormHeading : Text.gameOver.heading, {
-        fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
-        fontSize: '32px',
+      .text(cx, py + 96, headingText, {
+        fontFamily: FONT_FAMILY,
+        fontSize: '28px',
         fontStyle: 'bold',
         color: this.summary.crashedByStorm ? '#fca5a5' : '#fef08a',
         stroke: '#7f1d1d',
@@ -120,21 +154,24 @@ export class GameOverScene extends Phaser.Scene {
       .setOrigin(0.5);
     this.uiRoot.add(heading);
 
-    if (this.summary.isNewRecord) {
+    if (this.summary.routeConquered || this.summary.isNewRecord) {
+      const badgeLabel = this.summary.routeConquered
+        ? Text.gameOver.routeConqueredBadge
+        : Text.gameOver.newRecordBadge;
       const badge = this.add
-        .text(cx, heading.y + 34, Text.gameOver.newRecordBadge, {
-          fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
-          fontSize: '14px',
+        .text(cx, heading.y + 30, badgeLabel, {
+          fontFamily: FONT_FAMILY,
+          fontSize: '12px',
           fontStyle: 'bold',
-          color: '#0f172a',
-          backgroundColor: '#facc15',
-          padding: { x: 14, y: 4 },
+          color: '#07142b',
+          backgroundColor: this.summary.routeConquered ? '#4ade80' : '#facc15',
+          padding: { x: 12, y: 3 },
         })
         .setOrigin(0.5);
       this.uiRoot.add(badge);
     }
 
-    const rows: Array<{ label: string; value: string; color: string }> = [
+    const rows: Array<{ label: string; value: string; color: string; iconKey?: string }> = [
       {
         label: Text.gameOver.comboLabel,
         value: formatText(Text.gameOver.comboValue, {
@@ -157,16 +194,15 @@ export class GameOverScene extends Phaser.Scene {
         label: Text.gameOver.coinsLabel,
         value: formatText(Text.gameOver.coinsValue, { coins: this.summary.coinsEarned }),
         color: '#facc15',
+        iconKey: 'ui_coin',
       },
       {
         label: Text.gameOver.giftsLabel,
-        value: formatText(Text.gameOver.giftsValue, { n: this.summary.gifts }),
+        value: formatText(Text.gameOver.giftsDeliveriesValue, {
+          gifts: this.summary.gifts,
+          deliveries: this.summary.deliveries,
+        }),
         color: '#fca5a5',
-      },
-      {
-        label: Text.gameOver.deliveriesLabel,
-        value: formatText(Text.gameOver.deliveriesValue, { n: this.summary.deliveries }),
-        color: '#fde68a',
       },
       {
         label: Text.gameOver.bestDistanceLabel,
@@ -175,51 +211,59 @@ export class GameOverScene extends Phaser.Scene {
       },
     ];
 
-    const startY = cy - cardH / 2 + (this.summary.isNewRecord ? 108 : 94);
-    const rowStep = 38;
-    const leftX = cx - cardW / 2 + 34;
-    const rightX = cx + cardW / 2 - 34;
+    const startY = py + 158;
+    const rowStep = 40;
+    const leftX = px + 26;
+    const rightX = px + cardW - 26;
 
     rows.forEach((row, i) => {
       const ry = startY + i * rowStep;
       const rowBg = this.add.graphics();
-      rowBg.fillStyle(0x1e293b, 0.72);
-      rowBg.fillRoundedRect(leftX - 10, ry - 14, cardW - 48, 30, 8);
+      rowBg.fillStyle(0x132c52, 0.78);
+      rowBg.fillRoundedRect(leftX - 8, ry - 15, cardW - 36, 32, 10);
+      rowBg.lineStyle(1, THEME.frostBorder, 0.25);
+      rowBg.strokeRoundedRect(leftX - 8, ry - 15, cardW - 36, 32, 10);
       this.uiRoot.add(rowBg);
 
       const lbl = this.add
-        .text(leftX, ry, row.label, {
-          fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
-          fontSize: '15px',
+        .text(leftX + 4, ry, row.label, {
+          fontFamily: FONT_FAMILY,
+          fontSize: '13px',
           fontStyle: 'bold',
           color: '#cbd5e1',
         })
         .setOrigin(0, 0.5);
 
       const val = this.add
-        .text(rightX, ry, row.value, {
-          fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
-          fontSize: '16px',
+        .text(rightX - 4, ry, row.value, {
+          fontFamily: FONT_FAMILY,
+          fontSize: '14px',
           fontStyle: 'bold',
           color: row.color,
         })
         .setOrigin(1, 0.5);
 
+      if (row.iconKey) {
+        const ic = this.add.image(rightX - val.width - 18, ry, row.iconKey);
+        ic.setDisplaySize(18, 18);
+        this.uiRoot.add(ic);
+      }
+
       this.uiRoot.add([lbl, val]);
     });
 
-    const btnY = cy + cardH / 2 - 44;
-    const btnW = Math.min(172, Math.floor((cardW - 56) / 2));
-    const btnOffset = btnW / 2 + 8;
+    // Action Buttons: FLY AGAIN (primary top), WORKSHOP & MAIN MENU (bottom row)
     const againBtn = createPillButton(this, {
-      x: cx - btnOffset,
-      y: btnY,
-      width: btnW,
+      x: cx,
+      y: py + cardH - 102,
+      width: cardW - 56,
       height: 48,
       label: Text.gameOver.playAgainButton,
-      fillColor: 0xdc2626,
-      borderColor: 0xfacc15,
-      fontSize: 16,
+      iconKey: 'ui_rocket',
+      iconSize: 26,
+      fillColor: THEME.crimson,
+      borderColor: THEME.gold,
+      fontSize: 19,
       onClick: () => {
         gameAudio.playSfx(this, 'sfx_collect', 0.6);
         this.scene.start('MainScene', {
@@ -229,21 +273,46 @@ export class GameOverScene extends Phaser.Scene {
       },
     });
 
+    const halfBtnW = Math.floor((cardW - 68) / 2);
+    const workshopBtn = createPillButton(this, {
+      x: cx - halfBtnW / 2 - 6,
+      y: py + cardH - 44,
+      width: halfBtnW,
+      height: 44,
+      label: Text.gameOver.workshopButton,
+      iconKey: 'ui_chest',
+      iconSize: 22,
+      fillColor: THEME.emeraldDark,
+      borderColor: 0x86efac,
+      fontSize: 14,
+      onClick: () => {
+        renderWorkshopModal(
+          this,
+          this.modalRoot,
+          'upgrades',
+          () => this.buildLayout(),
+          () => this.buildLayout(),
+        );
+      },
+    });
+
     const menuBtn = createPillButton(this, {
-      x: cx + btnOffset,
-      y: btnY,
-      width: btnW,
-      height: 48,
+      x: cx + halfBtnW / 2 + 6,
+      y: py + cardH - 44,
+      width: halfBtnW,
+      height: 44,
       label: Text.gameOver.menuButton,
-      fillColor: 0x1e293b,
-      borderColor: 0x94a3b8,
-      fontSize: 16,
+      iconKey: 'ui_compass',
+      iconSize: 22,
+      fillColor: THEME.panelInner,
+      borderColor: THEME.frostBorder,
+      fontSize: 14,
       onClick: () => {
         this.scene.start('TitleScene');
       },
     });
 
-    this.uiRoot.add([againBtn, menuBtn]);
+    this.uiRoot.add([againBtn, workshopBtn, menuBtn]);
   }
 
   update(_time: number, delta: number) {
