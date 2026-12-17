@@ -15,6 +15,7 @@ export interface RunSummary {
   gifts: number;
   deliveries: number;
   isNewRecord: boolean;
+  crashedByStorm?: boolean;
   characterId?: CharacterId;
   mountId?: MountId;
 }
@@ -45,6 +46,7 @@ export class GameOverScene extends Phaser.Scene {
       gifts: data?.gifts ?? 0,
       deliveries: data?.deliveries ?? 0,
       isNewRecord: Boolean(data?.isNewRecord),
+      crashedByStorm: Boolean(data?.crashedByStorm),
       characterId: data?.characterId ?? records.characterId,
       mountId: data?.mountId ?? records.mountId,
     };
@@ -107,11 +109,11 @@ export class GameOverScene extends Phaser.Scene {
     this.uiRoot.add(panel);
 
     const heading = this.add
-      .text(cx, cy - cardH / 2 + 38, Text.gameOver.heading, {
+      .text(cx, cy - cardH / 2 + 38, this.summary.crashedByStorm ? Text.gameOver.stormHeading : Text.gameOver.heading, {
         fontFamily: `'Trebuchet MS', 'Segoe UI', sans-serif`,
         fontSize: '32px',
         fontStyle: 'bold',
-        color: '#fef08a',
+        color: this.summary.crashedByStorm ? '#fca5a5' : '#fef08a',
         stroke: '#7f1d1d',
         strokeThickness: 6,
       })

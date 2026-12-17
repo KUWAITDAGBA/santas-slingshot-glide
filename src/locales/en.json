@@ -89,11 +89,14 @@
     "chimneyDelivery": "+{pts} DELIVERED!",
     "boostRing": "TURBO RING! +{pts}",
     "stormHit": "ICE STORM!",
+    "stormHitLeft": "ICE STORM! {left} LEFT",
+    "stormCrash": "STORM CRASH!",
     "newRecord": "NEW DISTANCE RECORD!",
     "touchdown": "LANDED!"
   },
   "gameOver": {
     "heading": "Flight Complete!",
+    "stormHeading": "Stormed Out!",
     "newRecordBadge": "NEW RECORD!",
     "comboLabel": "Rider & Ride",
     "comboValue": "{character} on {mount}",

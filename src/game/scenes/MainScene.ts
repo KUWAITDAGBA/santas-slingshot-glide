@@ -81,6 +81,7 @@ const MAX_PULL_PX = 165;
 const MIN_PULL_PX = 24;
 const PLAYER_Z_OFFSET = 220;
 const MAX_DRAW_Z = 2400;
+const MAX_STORM_HITS = 3;
 
 export class MainScene extends Phaser.Scene {
   private skyBg!: Phaser.GameObjects.Image;
@@ -132,6 +133,7 @@ export class MainScene extends Phaser.Scene {
   private distanceM = 0;
   private bestDistance = 0;
   private passedRecord = false;
+  private stormHits = 0;
   private invulnTimer = 0;
   private boostSfxTimer = 0;
   private skidPuffTimer = 0;
@@ -291,6 +293,7 @@ export class MainScene extends Phaser.Scene {
     this.deliveriesCount = 0;
     this.distanceM = 0;
     this.passedRecord = false;
+    this.stormHits = 0;
     this.invulnTimer = 0;
     this.boostSfxTimer = 0;
     this.skidPuffTimer = 0;
@@ -608,7 +611,7 @@ export class MainScene extends Phaser.Scene {
     }
   }
 
-  private finishRun() {
+  private finishRun(crashedByStorm = false) {
     if (this.phase === 'ENDED') return;
     this.phase = 'ENDED';
 
@@ -632,7 +635,11 @@ export class MainScene extends Phaser.Scene {
       chestReady: true,
     });
 
-    this.events.emit('hud:banner', Text.feedback.touchdown, '#bae6fd');
+    this.events.emit(
+      'hud:banner',
+      crashedByStorm ? Text.feedback.stormCrash : Text.feedback.touchdown,
+      crashedByStorm ? '#fca5a5' : '#bae6fd',
+    );
 
     this.time.delayedCall(1050, () => {
       if (!this.scene.isActive()) return;
@@ -644,6 +651,7 @@ export class MainScene extends Phaser.Scene {
         gifts: this.giftsCollected,
         deliveries: this.deliveriesCount,
         isNewRecord,
+        crashedByStorm,
         characterId: this.activeChar.id,
         mountId: this.activeMount.id,
       });
@@ -889,13 +897,13 @@ export class MainScene extends Phaser.Scene {
       ) {
         cl.hitCooldown = 1.0;
         this.invulnTimer = 0.75;
-        this.forwardSpeed = Math.max(180, this.forwardSpeed * this.activeChar.stormSlowFactor);
-        this.verticalVel = Math.min(this.verticalVel, -120);
+        this.stormHits += 1;
+        const hitsLeft = Math.max(0, MAX_STORM_HITS - this.stormHits);
 
         gameAudio.playSfx(this, 'sfx_hit', 0.75);
         PixelVfx.play(this, 'hit-spark', this.mountSprite.x, this.mountSprite.y, { scale: 2, depth: 895 });
         PixelVfx.play(this, 'snowflake-burst', cl.sprite.x, cl.sprite.y, { scale: 2, depth: 890 });
-        this.triggerShake(180, 0.012);
+        this.triggerShake(hitsLeft === 0 ? 280 : 180, hitsLeft === 0 ? 0.018 : 0.012);
 
         this.mountSprite.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
         this.riderSprite.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
@@ -904,7 +912,22 @@ export class MainScene extends Phaser.Scene {
           if (this.riderSprite && this.riderSprite.active) this.riderSprite.clearTint();
         });
 
-        this.spawnFloatingText(this.mountSprite.x, this.mountSprite.y - 42, Text.feedback.stormHit, '#93c5fd');
+        if (this.stormHits >= MAX_STORM_HITS) {
+          this.forwardSpeed = 0;
+          this.verticalVel = 0;
+          this.spawnFloatingText(this.mountSprite.x, this.mountSprite.y - 42, Text.feedback.stormCrash, '#fca5a5');
+          this.finishRun(true);
+          return;
+        }
+
+        this.forwardSpeed = Math.max(180, this.forwardSpeed * this.activeChar.stormSlowFactor);
+        this.verticalVel = Math.min(this.verticalVel, -120);
+        this.spawnFloatingText(
+          this.mountSprite.x,
+          this.mountSprite.y - 42,
+          formatText(Text.feedback.stormHitLeft, { left: hitsLeft }),
+          '#93c5fd',
+        );
       }
     }
   }
@@ -1304,6 +1327,8 @@ export class MainScene extends Phaser.Scene {
       deliveries: this.deliveriesCount,
       boost: this.boostFuel,
       maxBoost: this.maxBoost,
+      stormHits: this.stormHits,
+      maxStormHits: MAX_STORM_HITS,
       speedKmh,
       altitudeM: altM,
       aimPowerPct,

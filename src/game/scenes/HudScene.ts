@@ -12,6 +12,8 @@ export interface HudState {
   deliveries: number;
   boost: number;
   maxBoost: number;
+  stormHits: number;
+  maxStormHits: number;
   speedKmh: number;
   altitudeM: number;
   aimPowerPct: number;
@@ -28,6 +30,7 @@ export class HudScene extends Phaser.Scene {
   private boostLabelText!: Phaser.GameObjects.Text;
   private boostBarBg!: Phaser.GameObjects.Graphics;
   private boostBarFill!: Phaser.GameObjects.Graphics;
+  private heartsGfx!: Phaser.GameObjects.Graphics;
   private hintText!: Phaser.GameObjects.Text;
   private powerBadge!: Phaser.GameObjects.Text;
   private topPanel!: Phaser.GameObjects.Graphics;
@@ -35,6 +38,8 @@ export class HudScene extends Phaser.Scene {
   private retryBtn!: Phaser.GameObjects.Container;
   private resizeHandler?: () => void;
   private lastBoostRatio = 1;
+  private lastHeartsLeft = 3;
+  private lastMaxHearts = 3;
 
   constructor() {
     super({ key: 'HudScene' });
@@ -132,6 +137,7 @@ export class HudScene extends Phaser.Scene {
 
     this.boostBarBg = this.add.graphics().setDepth(18);
     this.boostBarFill = this.add.graphics().setDepth(19);
+    this.heartsGfx = this.add.graphics().setDepth(20);
 
     this.speedText = this.add
       .text(w * 0.5, 128, '', {
@@ -242,6 +248,7 @@ export class HudScene extends Phaser.Scene {
     this.boostBarBg.strokeRoundedRect(barX - 2, barY - 2, barW + 4, 16, 8);
 
     this.drawBoostFill(this.lastBoostRatio);
+    this.drawHearts(this.lastHeartsLeft, this.lastMaxHearts);
 
     this.powerBadge.setPosition(w * 0.5, h - 78);
     this.hintText.setPosition(w * 0.5, h - 34);
@@ -266,6 +273,31 @@ export class HudScene extends Phaser.Scene {
     }
   }
 
+  private drawHearts(left: number, total: number) {
+    const w = this.cameras.main.width;
+    const spacing = 22;
+    const startX = w * 0.5 - ((total - 1) * spacing) / 2;
+    const cy = 79;
+
+    this.heartsGfx.clear();
+    for (let i = 0; i < total; i++) {
+      const hx = startX + i * spacing;
+      const active = i < left;
+      const fill = active ? 0xef4444 : 0x334155;
+      const border = active ? 0xfef08a : 0x64748b;
+
+      this.heartsGfx.fillStyle(border, 1);
+      this.heartsGfx.fillCircle(hx - 4, cy - 2, 5.5);
+      this.heartsGfx.fillCircle(hx + 4, cy - 2, 5.5);
+      this.heartsGfx.fillTriangle(hx - 9, cy, hx + 9, cy, hx, cy + 9);
+
+      this.heartsGfx.fillStyle(fill, 1);
+      this.heartsGfx.fillCircle(hx - 3.6, cy - 2, 4.2);
+      this.heartsGfx.fillCircle(hx + 3.6, cy - 2, 4.2);
+      this.heartsGfx.fillTriangle(hx - 7.5, cy, hx + 7.5, cy, hx, cy + 7.2);
+    }
+  }
+
   private applyState(state: HudState) {
     this.distanceText.setText(formatText(Text.hud.distance, { m: state.distanceM }));
     this.scoreText.setText(formatText(Text.hud.score, { score: state.score }));
@@ -275,6 +307,13 @@ export class HudScene extends Phaser.Scene {
     const ratio = state.maxBoost > 0 ? state.boost / state.maxBoost : 0;
     this.lastBoostRatio = ratio;
     this.drawBoostFill(ratio);
+
+    const heartsLeft = Math.max(0, state.maxStormHits - state.stormHits);
+    if (heartsLeft !== this.lastHeartsLeft || state.maxStormHits !== this.lastMaxHearts) {
+      this.lastHeartsLeft = heartsLeft;
+      this.lastMaxHearts = state.maxStormHits;
+      this.drawHearts(heartsLeft, state.maxStormHits);
+    }
 
     if (state.phase === 'AIM') {
       this.speedText.setText('');
