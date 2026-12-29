@@ -2,7 +2,6 @@ import Text from '../../locales/en.json';
 
 export type CharacterId =
   | 'santa'
-  | 'grinch'
   | 'penguin'
   | 'reindeer'
   | 'rudolph'
@@ -65,20 +64,6 @@ export const CHARACTERS: CharacterDef[] = [
     deliveryBonusMult: 1.1,
     stormSlowFactor: 0.68,
     trailColor: 0xfacc15,
-  },
-  {
-    id: 'grinch',
-    textureKey: 'char_grinch',
-    rearTextureKey: 'rear_char_grinch',
-    name: Text.characters.grinch,
-    perk: Text.perks.charGrinch,
-    launchMult: 1.08,
-    glideLiftMult: 1.0,
-    boostBonus: 0,
-    giftScoreMult: 1.0,
-    deliveryBonusMult: 1.0,
-    stormSlowFactor: 0.68,
-    trailColor: 0x4ade80,
   },
   {
     id: 'penguin',

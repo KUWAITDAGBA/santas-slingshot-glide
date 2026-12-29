@@ -121,7 +121,6 @@
   },
   "characters": {
     "santa": "Santa",
-    "grinch": "Grinch",
     "penguin": "Penguin",
     "reindeer": "Reindeer",
     "rudolph": "Rudolph",
@@ -138,7 +137,6 @@
   },
   "perks": {
     "charSanta": "+10% Chimney Bonus",
-    "charGrinch": "+8% Launch Snap",
     "charPenguin": "+12% Glide Lift",
     "charReindeer": "+8% Air Speed",
     "charRudolph": "+15 Max Boost",

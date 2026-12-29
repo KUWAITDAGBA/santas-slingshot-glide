@@ -27,9 +27,6 @@
     "char_santa": {
       "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/character-1797437455668.png"
     },
-    "char_grinch": {
-      "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/character-1797437469379.png"
-    },
     "char_penguin": {
       "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/character-1797437499420.png"
     },
@@ -65,9 +62,6 @@
     },
     "rear_char_santa": {
       "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/character-1797438071880.png"
-    },
-    "rear_char_grinch": {
-      "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/character-1797438086584.png"
     },
     "rear_char_penguin": {
       "url": "https://agent8-games.verse8.io/0xa8720b596fbcc6fb5aecb0304b4b956d6aba6a04/mcp-uploads/static-assets/character-1797438099117.png"

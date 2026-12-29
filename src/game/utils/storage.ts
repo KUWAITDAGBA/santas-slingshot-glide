@@ -1,5 +1,5 @@
 import type { GearId, MissionId, RouteId } from '../data/catalog';
-import type { CharacterId, MountId } from '../data/roster';
+import { getCharacterById, type CharacterId, type MountId } from '../data/roster';
 
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 
@@ -117,7 +117,7 @@ export function loadRecords(): BestRecords {
       bestDistance,
       bestScore: typeof parsed.bestScore === 'number' ? parsed.bestScore : 0,
       muted: Boolean(parsed.muted),
-      characterId: (parsed.characterId as CharacterId) ?? 'santa',
+      characterId: getCharacterById(parsed.characterId).id,
       mountId: (parsed.mountId as MountId) ?? 'sledge',
       routeId: (parsed.routeId as RouteId) ?? 'cliffs',
       unlockedRoutes,
